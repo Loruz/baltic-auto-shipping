@@ -4836,7 +4836,8 @@
       "schema": "public",
       "values": [
         "ondato",
-        "veriff"
+        "veriff",
+        "fake"
       ]
     },
     "public.kyc_status": {

@@ -12,4 +12,6 @@ export function createDb(url: string, options: postgres.Options<Record<string, n
 }
 
 export type Db = ReturnType<typeof createDb>["db"];
+/** The handle inside `db.transaction(async (tx) => …)`. */
+export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 export { schema };

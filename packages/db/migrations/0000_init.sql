@@ -7,7 +7,7 @@ CREATE TYPE "public"."customer_type" AS ENUM('individual', 'company');--> statem
 CREATE TYPE "public"."deposit_status" AS ENUM('pending', 'succeeded', 'failed', 'canceled', 'closed');--> statement-breakpoint
 CREATE TYPE "public"."deposit_tx_kind" AS ENUM('payment', 'refund', 'forfeit', 'apply_to_purchase', 'dispute_opened', 'dispute_won', 'dispute_lost');--> statement-breakpoint
 CREATE TYPE "public"."export_status" AS ENUM('green', 'red', 'black', 'double_red', 'unknown');--> statement-breakpoint
-CREATE TYPE "public"."kyc_provider" AS ENUM('ondato', 'veriff');--> statement-breakpoint
+CREATE TYPE "public"."kyc_provider" AS ENUM('ondato', 'veriff', 'fake');--> statement-breakpoint
 CREATE TYPE "public"."kyc_status" AS ENUM('created', 'pending', 'approved', 'declined', 'resubmission_requested', 'expired', 'abandoned');--> statement-breakpoint
 CREATE TYPE "public"."lot_status" AS ENUM('upcoming', 'live', 'sold', 'on_approval', 'not_sold', 'removed', 'unknown');--> statement-breakpoint
 CREATE TYPE "public"."notification_channel" AS ENUM('email', 'telegram');--> statement-breakpoint

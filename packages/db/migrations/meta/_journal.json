@@ -15,6 +15,13 @@
       "when": 1795770757020,
       "tag": "0001_user_bootstrap",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795982568604,
+      "tag": "0002_default_plans",
+      "breakpoints": true
     }
   ]
 }

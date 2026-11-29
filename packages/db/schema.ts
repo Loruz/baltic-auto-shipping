@@ -93,7 +93,7 @@ export const saleOutcome = pgEnum("sale_outcome", [
 export const syncStatus = pgEnum("sync_status", ["running", "succeeded", "failed"]);
 
 export const customerType = pgEnum("customer_type", ["individual", "company"]);
-export const kycProvider = pgEnum("kyc_provider", ["ondato", "veriff"]);
+export const kycProvider = pgEnum("kyc_provider", ["ondato", "veriff", "fake"]); // fake: local stand-in, never in production
 export const kycStatus = pgEnum("kyc_status", [
   "created",
   "pending",

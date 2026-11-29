@@ -76,6 +76,7 @@ enum export_status {
 enum kyc_provider {
   ondato
   veriff
+  fake
 }
 
 enum kyc_status {

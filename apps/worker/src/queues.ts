@@ -20,9 +20,11 @@ export interface Schedule {
 
 const MIN = 60_000;
 
-/** Repeatable jobs. Only `heartbeat` has a processor yet; the rest are registered as milestones land. */
+/** Repeatable jobs; the rest are registered as milestones land. */
 export const SCHEDULES: Schedule[] = [
   { queue: "maintenance", job: "heartbeat", everyMs: 1 * MIN },
+  // The Stripe webhook also queues it at once; this run catches anything missed or failed.
+  { queue: "critical", job: "stripe.process", everyMs: 1 * MIN },
   // M3: { queue: "sync", job: "sync.changes", everyMs: 15 * MIN }, sync.soon (1 min), sync.refresh (15 min), sync.results (15 min)
   // M6: { queue: "critical", job: "bids.cutoff", everyMs: 1 * MIN }, bids.overdue (15 min), outbox.send (10 s)
   // M9: { queue: "maintenance", job: "alerts.check", everyMs: 5 * MIN }

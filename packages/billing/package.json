@@ -12,7 +12,10 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@bas/db": "workspace:*"
+    "@bas/db": "workspace:*",
+    "@bas/notifications": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "stripe": "23.1.0"
   },
   "devDependencies": {
     "@bas/config": "workspace:*",

@@ -12,7 +12,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@bas/db": "workspace:*"
+    "@bas/db": "workspace:*",
+    "drizzle-orm": "0.45.4"
   },
   "devDependencies": {
     "@bas/config": "workspace:*",
