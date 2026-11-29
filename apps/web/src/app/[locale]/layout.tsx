@@ -30,8 +30,8 @@ export default async function LocaleLayout({ children, params }: LayoutProps<"/[
     <html lang={locale} className={fontVariables}>
       <body>
         <header className="bg-brand-deep text-white">
-          <nav className="mx-auto flex max-w-[1240px] items-center gap-6 px-4 py-3 md:px-6">
-            <Link href={`/${locale}`} className="shrink-0">
+          <nav className="mx-auto grid max-w-[1240px] grid-cols-2 items-center gap-x-6 gap-y-3 px-4 py-3 sm:flex sm:gap-6 md:px-6">
+            <Link href={`/${locale}`} className="col-span-2 w-fit shrink-0">
               <Image
                 src="/brand/baltic-logo.svg"
                 alt={t.site.name}
