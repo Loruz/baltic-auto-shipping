@@ -25,6 +25,9 @@ milestones in §8, development defaults in §10). Architecture and dependency ru
 - **Packages never import apps; `web` and `worker` never import each other.**
 - **Imports inside packages use explicit `.ts` extensions** (`./env.ts`). In `apps/web`, use the
   `@/` alias.
+- **UI:** build from `@/components/ui` (shadcn/ui on Radix) and design-system tokens by name
+  (`bg-brand`, `text-ink-muted`, `text-heading-m`). Never hex values or Tailwind's default palette
+  (`slate-*`, `blue-*`). `tokens.css` is generated; see docs/ARCHITECTURE.md "UI".
 - **Dependencies are pinned to exact versions.**
 - **Schema changes before the first production deploy:** edit `schema.ts` and regenerate
   `0000_init.sql`; don't stack migrations (§9).

@@ -34,5 +34,11 @@
     "emailNotVerified": "El. paštas nepatvirtintas",
     "resendVerification": "Siųsti patvirtinimo laišką dar kartą",
     "verificationSent": "Patvirtinimo laiškas išsiųstas."
+  },
+  "validation": {
+    "required": "Užpildykite šį lauką.",
+    "invalidEmail": "Įveskite el. pašto adresą, pvz. vardas@pavyzdys.lt.",
+    "passwordTooShort": "Slaptažodis turi būti bent 10 simbolių.",
+    "codeFormat": "Įveskite 6 skaitmenų kodą."
   }
 }

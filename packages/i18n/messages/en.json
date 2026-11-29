@@ -34,5 +34,11 @@
     "emailNotVerified": "Email not confirmed yet",
     "resendVerification": "Send the confirmation email again",
     "verificationSent": "Confirmation email sent."
+  },
+  "validation": {
+    "required": "Fill in this field.",
+    "invalidEmail": "Enter an email address, e.g. name@example.com.",
+    "passwordTooShort": "The password needs at least 10 characters.",
+    "codeFormat": "Enter the 6-digit code."
   }
 }

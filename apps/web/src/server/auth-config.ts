@@ -8,6 +8,7 @@ import { createEmailSender, type EmailMessage, type SendEmail } from "@bas/notif
 import { betterAuth, type BetterAuthPlugin } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { admin, twoFactor } from "better-auth/plugins";
+import { MIN_PASSWORD_LENGTH } from "@/lib/auth-rules";
 import { ac, roles } from "@/lib/permissions";
 
 export const APP_NAME = "Baltic Auto Shipping";
@@ -44,7 +45,7 @@ export function createAuth({
     database: drizzleAdapter(db, { provider: "pg", schema, transaction: true }),
     emailAndPassword: {
       enabled: true,
-      minPasswordLength: 10,
+      minPasswordLength: MIN_PASSWORD_LENGTH,
       // §4.2: a verified email is needed to buy a plan, not to sign in.
       requireEmailVerification: false,
       revokeSessionsOnPasswordReset: true,

@@ -1,30 +1,34 @@
 "use client";
 
+import { messages } from "@bas/i18n";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
-import { AuthCard, Field, FormMessage, SubmitButton } from "@/components/auth/ui";
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { AuthCard } from "@/components/auth/AuthCard";
+import { signInSchema, type SignInValues } from "@/components/auth/schemas";
+import { TextField } from "@/components/forms/TextField";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { FieldGroup } from "@/components/ui/field";
 import { authClient } from "@/lib/auth-client";
 
 export function StaffSignInForm() {
   const router = useRouter();
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const form = useForm<SignInValues>({
+    resolver: zodResolver(signInSchema(messages.en.validation)),
+    defaultValues: { email: "", password: "" },
+  });
 
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    setPending(true);
-    setError(false);
-    const { data, error } = await authClient.signIn.email({
-      email: String(form.get("email")),
-      password: String(form.get("password")),
-    });
+  async function onSubmit(values: SignInValues) {
+    setFailed(false);
+    const { data, error } = await authClient.signIn.email(values);
     // Staff with 2FA (plan §5) finish signing in on the admin 2FA screen.
     if (data && "twoFactorRedirect" in data && data.twoFactorRedirect) {
       return router.push("/admin/two-factor");
     }
-    setPending(false);
-    if (error) return setError(true);
+    if (error) return setFailed(true);
     // The console guard sends staff without 2FA to setup, and customers to a 404.
     router.push("/admin");
     router.refresh();
@@ -32,18 +36,34 @@ export function StaffSignInForm() {
 
   return (
     <AuthCard title="Staff sign in">
-      {error && <FormMessage tone="error">Wrong email or password.</FormMessage>}
-      <form onSubmit={onSubmit}>
-        <Field label="Email" name="email" type="email" autoComplete="username" required />
-        <Field
-          label="Password"
-          name="password"
-          type="password"
-          autoComplete="current-password"
-          required
-        />
-        <SubmitButton pending={pending}>Sign in</SubmitButton>
-      </form>
+      <div className="space-y-6">
+        {failed && (
+          <Alert variant="destructive">
+            <AlertDescription>Wrong email or password.</AlertDescription>
+          </Alert>
+        )}
+        <form onSubmit={form.handleSubmit(onSubmit)} noValidate>
+          <FieldGroup>
+            <TextField
+              control={form.control}
+              name="email"
+              label="Email"
+              type="email"
+              autoComplete="username"
+            />
+            <TextField
+              control={form.control}
+              name="password"
+              label="Password"
+              type="password"
+              autoComplete="current-password"
+            />
+            <Button type="submit" className="w-full" disabled={form.formState.isSubmitting}>
+              Sign in
+            </Button>
+          </FieldGroup>
+        </form>
+      </div>
     </AuthCard>
   );
 }

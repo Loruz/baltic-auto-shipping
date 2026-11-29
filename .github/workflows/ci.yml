@@ -40,6 +40,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm format:check
       - run: pnpm lint
+      - name: Design tokens are in sync with design-tokens.json
+        run: pnpm --filter @bas/web tokens:check
       - run: pnpm typecheck
       - run: pnpm test
       - name: Migrate and run database constraint tests

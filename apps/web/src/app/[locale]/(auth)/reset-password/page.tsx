@@ -1,4 +1,4 @@
-import { AuthCard } from "@/components/auth/ui";
+import { AuthCard } from "@/components/auth/AuthCard";
 import { ResetPasswordForm } from "@/components/auth/ResetPasswordForm";
 import { resolveLocale } from "@/lib/locale";
 
@@ -11,11 +11,7 @@ export default async function ResetPasswordPage({
   const { token } = await searchParams;
   return (
     <AuthCard title={t.auth.resetTitle}>
-      <ResetPasswordForm
-        locale={locale}
-        token={typeof token === "string" ? token : null}
-        t={t.auth}
-      />
+      <ResetPasswordForm locale={locale} token={typeof token === "string" ? token : null} t={t} />
     </AuthCard>
   );
 }

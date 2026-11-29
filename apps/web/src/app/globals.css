@@ -1,21 +1,135 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+/* Design-system variables (--ds-*) and type utilities, generated from design-tokens.json. */
+@import "../styles/tokens.css";
 
-/* Brand tokens from the Baltic Auto Shipping design system (shipbaltic.com palette). */
-@theme {
-  --color-brand: #204d85;
-  --color-brand-deep: #003b6f;
-  --color-night: #11203a;
-  --color-sky: #209dd8;
-  --color-sky-text: #156fa3;
-  /* Bid buttons: exact orange with near-black text (white fails contrast). */
-  --color-bid: #ff6b1a;
-  --color-bid-ink: #11203a;
+@custom-variant dark (&:is(.dark *));
 
-  --font-heading: var(--font-montserrat), ui-sans-serif, system-ui, sans-serif;
-  --font-sans: var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
+/*
+ * shadcn semantic variables → design-system tokens (mapping from the design system README,
+ * "Building with it"). Change the design system, not these lines.
+ */
+:root {
+  --background: var(--ds-surface);
+  --foreground: var(--ds-ink);
+  --card: var(--ds-surface-raised);
+  --card-foreground: var(--ds-ink);
+  --popover: var(--ds-surface-raised);
+  --popover-foreground: var(--ds-ink);
+  --primary: var(--ds-brand);
+  --primary-foreground: var(--ds-on-brand);
+  --secondary: var(--ds-surface-sunken);
+  --secondary-foreground: var(--ds-ink);
+  --muted: var(--ds-surface-sunken);
+  --muted-foreground: var(--ds-ink-muted);
+  /* shadcn's "accent" is its hover background; the design system's orange text is `bid-text`. */
+  --accent: var(--ds-brand-soft);
+  --accent-foreground: var(--ds-brand);
+  --destructive: var(--ds-danger);
+  --border: var(--ds-line);
+  --input: var(--ds-line-strong);
+  --ring: var(--ds-focus);
+  --sidebar: var(--ds-surface-raised);
+  --sidebar-foreground: var(--ds-ink);
+  --sidebar-primary: var(--ds-brand);
+  --sidebar-primary-foreground: var(--ds-on-brand);
+  --sidebar-accent: var(--ds-brand-soft);
+  --sidebar-accent-foreground: var(--ds-brand);
+  --sidebar-border: var(--ds-line);
+  --sidebar-ring: var(--ds-focus);
 }
 
-body {
-  background: #fff;
-  color: var(--color-night);
+@theme inline {
+  /* shadcn names */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Design-system names */
+  --color-surface: var(--ds-surface);
+  --color-surface-raised: var(--ds-surface-raised);
+  --color-surface-sunken: var(--ds-surface-sunken);
+  --color-line: var(--ds-line);
+  --color-line-strong: var(--ds-line-strong);
+  --color-ink: var(--ds-ink);
+  --color-ink-muted: var(--ds-ink-muted);
+  --color-ink-subtle: var(--ds-ink-subtle);
+  --color-brand: var(--ds-brand);
+  --color-on-brand: var(--ds-on-brand);
+  --color-brand-soft: var(--ds-brand-soft);
+  --color-brand-deep: var(--ds-brand-deep);
+  --color-harbour: var(--ds-harbour);
+  --color-sea: var(--ds-sea);
+  --color-on-sea: var(--ds-on-sea);
+  --color-sea-soft: var(--ds-sea-soft);
+  --color-sky: var(--ds-sky);
+  --color-sand: var(--ds-sand);
+  --color-focus: var(--ds-focus);
+  /* Orange: `bid` fills the money action only (with `on-bid` text); `bid-text` is orange as text. */
+  --color-bid: var(--ds-bid);
+  --color-on-bid: var(--ds-on-bid);
+  --color-bid-text: var(--ds-accent);
+  --color-bid-soft: var(--ds-accent-soft);
+  --color-success: var(--ds-success);
+  --color-success-soft: var(--ds-success-soft);
+  --color-warning: var(--ds-warning);
+  --color-warning-soft: var(--ds-warning-soft);
+  --color-danger: var(--ds-danger);
+  --color-danger-soft: var(--ds-danger-soft);
+
+  --radius-sm: var(--ds-radius-sm);
+  --radius-md: var(--ds-radius-md);
+  --radius-lg: var(--ds-radius-lg);
+  --radius-xl: var(--ds-radius-lg);
+  --radius-full: var(--ds-radius-pill);
+
+  --shadow-card: var(--ds-shadow-card);
+  --shadow-raised: var(--ds-shadow-raised);
+  --shadow-overlay: var(--ds-shadow-overlay);
+
+  /* next/font faces first, then the design system's fallback stacks. */
+  --font-display: var(--font-montserrat), var(--ds-font-display);
+  --font-heading: var(--font-display);
+  --font-sans: var(--font-plex-sans), var(--ds-font-sans);
+  --font-mono: var(--font-plex-mono), var(--ds-font-mono);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    @apply font-sans;
+  }
+  body {
+    @apply bg-background text-body text-foreground antialiased;
+  }
+  /* Design system: "a 2px solid focus ring with a 2px offset" on every interactive element. */
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-ring;
+  }
 }

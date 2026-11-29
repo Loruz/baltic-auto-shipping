@@ -1,58 +1,73 @@
 "use client";
 
-import type { Messages } from "@bas/i18n";
+import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { TextField } from "@/components/forms/TextField";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { FieldGroup } from "@/components/ui/field";
 import { authClient } from "@/lib/auth-client";
-import { Field, FormMessage, SubmitButton } from "./ui";
+import { signUpSchema, type AuthMessages, type SignUpValues } from "./schemas";
 
-export function SignUpForm({ locale, t }: { locale: string; t: Messages["auth"] }) {
+export function SignUpForm({ locale, t }: { locale: string; t: AuthMessages }) {
   const router = useRouter();
-  const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const form = useForm<SignUpValues>({
+    resolver: zodResolver(signUpSchema(t.validation)),
+    defaultValues: { name: "", email: "", password: "" },
+  });
 
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    setPending(true);
+  async function onSubmit(values: SignUpValues) {
     setError(null);
     const { error } = await authClient.signUp.email({
-      name: String(form.get("name")),
-      email: String(form.get("email")),
-      password: String(form.get("password")),
+      ...values,
       // Where the link in the confirmation email lands.
       callbackURL: `/${locale}/account`,
     });
-    setPending(false);
-    if (error) return setError(error.message ?? t.genericError);
+    if (error) return setError(error.message ?? t.auth.genericError);
     router.push(`/${locale}/account`);
     router.refresh();
   }
 
   return (
-    <>
-      {error && <FormMessage tone="error">{error}</FormMessage>}
-      <form onSubmit={onSubmit}>
-        <Field label={t.name} name="name" autoComplete="name" required />
-        <Field label={t.email} name="email" type="email" autoComplete="email" required />
-        <Field
-          label={t.password}
-          hint={t.passwordHint}
-          name="password"
-          type="password"
-          autoComplete="new-password"
-          minLength={10}
-          required
-        />
-        <SubmitButton pending={pending}>{t.signUp}</SubmitButton>
+    <div className="space-y-6">
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      <form onSubmit={form.handleSubmit(onSubmit)} noValidate>
+        <FieldGroup>
+          <TextField control={form.control} name="name" label={t.auth.name} autoComplete="name" />
+          <TextField
+            control={form.control}
+            name="email"
+            label={t.auth.email}
+            type="email"
+            autoComplete="email"
+          />
+          <TextField
+            control={form.control}
+            name="password"
+            label={t.auth.password}
+            description={t.auth.passwordHint}
+            type="password"
+            autoComplete="new-password"
+          />
+          <Button type="submit" className="w-full" disabled={form.formState.isSubmitting}>
+            {t.auth.signUp}
+          </Button>
+        </FieldGroup>
       </form>
-      <p className="mt-6 text-sm">
-        {t.haveAccount}{" "}
-        <Link href={`/${locale}/sign-in`} className="text-sky-text underline">
-          {t.signIn}
+      <p className="text-body-s text-ink-muted">
+        {t.auth.haveAccount}{" "}
+        <Link href={`/${locale}/sign-in`} className="text-brand underline underline-offset-4">
+          {t.auth.signIn}
         </Link>
       </p>
-    </>
+    </div>
   );
 }

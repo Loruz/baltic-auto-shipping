@@ -1,32 +1,52 @@
 "use client";
 
-import type { Messages } from "@bas/i18n";
-import { useState, type FormEvent } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import type { z } from "zod";
+import { TextField } from "@/components/forms/TextField";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { FieldGroup } from "@/components/ui/field";
 import { authClient } from "@/lib/auth-client";
-import { Field, FormMessage, SubmitButton } from "./ui";
+import { forgotPasswordSchema, type AuthMessages } from "./schemas";
 
-export function ForgotPasswordForm({ locale, t }: { locale: string; t: Messages["auth"] }) {
-  const [pending, setPending] = useState(false);
+type Values = z.infer<ReturnType<typeof forgotPasswordSchema>>;
+
+export function ForgotPasswordForm({ locale, t }: { locale: string; t: AuthMessages }) {
   const [sent, setSent] = useState(false);
+  const form = useForm<Values>({
+    resolver: zodResolver(forgotPasswordSchema(t.validation)),
+    defaultValues: { email: "" },
+  });
 
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    setPending(true);
-    await authClient.requestPasswordReset({
-      email: String(form.get("email")),
-      redirectTo: `/${locale}/reset-password`,
-    });
+  async function onSubmit({ email }: Values) {
+    await authClient.requestPasswordReset({ email, redirectTo: `/${locale}/reset-password` });
     // Same message whether or not the address exists (no account enumeration).
-    setPending(false);
     setSent(true);
   }
 
-  if (sent) return <FormMessage tone="info">{t.resetLinkSent}</FormMessage>;
+  if (sent) {
+    return (
+      <Alert variant="info">
+        <AlertDescription>{t.auth.resetLinkSent}</AlertDescription>
+      </Alert>
+    );
+  }
   return (
-    <form onSubmit={onSubmit}>
-      <Field label={t.email} name="email" type="email" autoComplete="email" required />
-      <SubmitButton pending={pending}>{t.sendResetLink}</SubmitButton>
+    <form onSubmit={form.handleSubmit(onSubmit)} noValidate>
+      <FieldGroup>
+        <TextField
+          control={form.control}
+          name="email"
+          label={t.auth.email}
+          type="email"
+          autoComplete="email"
+        />
+        <Button type="submit" className="w-full" disabled={form.formState.isSubmitting}>
+          {t.auth.sendResetLink}
+        </Button>
+      </FieldGroup>
     </form>
   );
 }
