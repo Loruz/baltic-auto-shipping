@@ -2,7 +2,7 @@
 export default async function LotPage({ params }: PageProps<"/[locale]/lot/[source]/[id]">) {
   const { source, id } = await params;
   return (
-    <h1 className="font-heading text-2xl font-bold">
+    <h1 className="text-heading-l">
       Lot {source.toUpperCase()} {id}
     </h1>
   );

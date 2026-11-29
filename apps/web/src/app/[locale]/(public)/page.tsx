@@ -1,10 +1,6 @@
-import { isLocale, messages } from "@bas/i18n";
-import { notFound } from "next/navigation";
+import { resolveLocale } from "@/lib/locale";
 
 export default async function HomePage({ params }: PageProps<"/[locale]">) {
-  const { locale } = await params;
-  if (!isLocale(locale)) notFound();
-  return (
-    <h1 className="font-heading text-3xl font-bold text-brand">{messages[locale].site.tagline}</h1>
-  );
+  const { t } = await resolveLocale(params);
+  return <h1 className="text-display-l text-brand">{t.site.tagline}</h1>;
 }

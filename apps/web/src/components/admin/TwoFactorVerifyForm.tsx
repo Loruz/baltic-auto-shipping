@@ -1,52 +1,75 @@
 "use client";
 
+import { messages } from "@bas/i18n";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
-import { AuthCard, Field, FormMessage, SubmitButton } from "@/components/auth/ui";
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { AuthCard } from "@/components/auth/AuthCard";
+import { backupCodeSchema, totpSchema } from "@/components/auth/schemas";
+import { TextField } from "@/components/forms/TextField";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { FieldGroup } from "@/components/ui/field";
 import { authClient } from "@/lib/auth-client";
+
+type Values = { code: string };
 
 /** Second step of staff sign-in: a code from the authenticator app, or a backup code. */
 export function TwoFactorVerifyForm() {
   const router = useRouter();
   const [useBackup, setUseBackup] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const form = useForm<Values>({
+    resolver: zodResolver((useBackup ? backupCodeSchema : totpSchema)(messages.en.validation)),
+    defaultValues: { code: "" },
+  });
 
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const code = String(new FormData(event.currentTarget).get("code")).trim();
-    setPending(true);
-    setError(false);
+  async function onSubmit({ code }: Values) {
+    setFailed(false);
     const { error } = useBackup
-      ? await authClient.twoFactor.verifyBackupCode({ code })
-      : await authClient.twoFactor.verifyTotp({ code });
-    setPending(false);
-    if (error) return setError(true);
+      ? await authClient.twoFactor.verifyBackupCode({ code: code.trim() })
+      : await authClient.twoFactor.verifyTotp({ code: code.trim() });
+    if (error) return setFailed(true);
     router.push("/admin");
     router.refresh();
   }
 
+  function toggle() {
+    setUseBackup((v) => !v);
+    form.reset({ code: "" });
+    setFailed(false);
+  }
+
   return (
     <AuthCard title="Two-factor check">
-      {error && <FormMessage tone="error">That code didn&apos;t work. Try again.</FormMessage>}
-      <form onSubmit={onSubmit}>
-        <Field
-          label={useBackup ? "Backup code" : "6-digit code from your authenticator app"}
-          name="code"
-          autoComplete="one-time-code"
-          inputMode={useBackup ? "text" : "numeric"}
-          required
-          autoFocus
-        />
-        <SubmitButton pending={pending}>Verify</SubmitButton>
-      </form>
-      <button
-        type="button"
-        onClick={() => setUseBackup((v) => !v)}
-        className="mt-4 text-sm text-sky-text underline"
-      >
-        {useBackup ? "Use the authenticator app" : "Use a backup code"}
-      </button>
+      <div className="space-y-6">
+        {failed && (
+          <Alert variant="destructive">
+            <AlertDescription>That code didn&apos;t work. Try again.</AlertDescription>
+          </Alert>
+        )}
+        <form onSubmit={form.handleSubmit(onSubmit)} noValidate>
+          <FieldGroup>
+            <TextField
+              key={useBackup ? "backup" : "totp"}
+              control={form.control}
+              name="code"
+              label={useBackup ? "Backup code" : "6-digit code from your authenticator app"}
+              autoComplete="one-time-code"
+              inputMode={useBackup ? "text" : "numeric"}
+              className="text-data"
+              autoFocus
+            />
+            <Button type="submit" className="w-full" disabled={form.formState.isSubmitting}>
+              Verify
+            </Button>
+          </FieldGroup>
+        </form>
+        <Button type="button" variant="link" className="h-auto px-0" onClick={toggle}>
+          {useBackup ? "Use the authenticator app" : "Use a backup code"}
+        </Button>
+      </div>
     </AuthCard>
   );
 }

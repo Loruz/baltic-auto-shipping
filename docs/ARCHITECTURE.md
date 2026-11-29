@@ -62,6 +62,27 @@ Locally, everything runs offline (plan §6):
 - **Deploy:** CI builds the `web`, `worker` and `migrate` images. On the server, `migrate` runs
   first, and a failure stops the deploy (plan §6).
 
+## UI
+
+The design system is the Baltic Auto Shipping artifact
+(https://claude.ai/artifact/JaKaXtLBP5CeD27wYebkqc). Its README is the brand book: voice, colour
+roles, type and page patterns.
+
+- **Tokens:** `apps/web/src/styles/design-tokens.json` is a verbatim snapshot of the design system's
+  `tokens.json`. `pnpm --filter @bas/web tokens` generates `src/styles/tokens.css` from it: CSS
+  variables prefixed `--ds-` (light on `:root`, dark on `.dark`) and the type scale as Tailwind
+  utilities (`text-heading-l`, `text-figure-m`, `text-data`, …). CI fails if the CSS is stale. To pick
+  up design-system changes, replace the JSON and rerun; never edit `tokens.css`.
+- **Mapping:** `src/app/globals.css` points shadcn's variables at the tokens (`--primary` → `brand`,
+  `--background` → `surface`, `--ring` → `focus`, …) and exposes design-system names as Tailwind
+  colours (`bg-brand-soft`, `text-ink-muted`, `bg-bid`). The design system's `accent` (orange text) is
+  `bid-text` here, because shadcn's `accent` is its hover background.
+- **Components:** shadcn/ui on Radix in `src/components/ui/` (our source; adjusted to the design
+  system: 44px controls, radius-md, a 2px focus ring, no card shadows, a `bid` button variant).
+  Forms use React Hook Form + zod with `src/components/forms/TextField.tsx`.
+- **Orange means money.** `variant="bid"` / `bg-bid` only for the action that commits buying power,
+  at most one per view, always with `on-bid` (near-black) text.
+
 ## Where things go
 
 | You are adding… | Put it in |
@@ -70,5 +91,6 @@ Locally, everything runs offline (plan §6):
 | A page or route | `apps/web/src/app/...`, calling the package |
 | A background or scheduled job | A processor in `apps/worker/src/processors.ts` plus an entry in `queues.ts` |
 | A table or column | `packages/db/schema.ts`, then `pnpm db:generate` |
+| A UI component | `pnpm dlx shadcn@4.23.1 add <name> -c apps/web`, then align it with the design system |
 | A UI string | `packages/i18n/messages/{lt,en}.json` (both, the test checks the keys match) |
 | A new environment variable | `packages/config/src/env.ts` and `.env.example` |

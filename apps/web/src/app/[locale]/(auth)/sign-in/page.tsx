@@ -1,4 +1,4 @@
-import { AuthCard } from "@/components/auth/ui";
+import { AuthCard } from "@/components/auth/AuthCard";
 import { SignInForm } from "@/components/auth/SignInForm";
 import { resolveLocale } from "@/lib/locale";
 import { safeNextPath } from "@/server/access";
@@ -14,7 +14,7 @@ export default async function SignInPage({ params, searchParams }: PageProps<"/[
         locale={locale}
         next={safeNextPath(typeof next === "string" ? next : null, `/${locale}/account`)}
         googleEnabled={Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET)}
-        t={t.auth}
+        t={t}
       />
     </AuthCard>
   );

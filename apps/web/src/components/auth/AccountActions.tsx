@@ -1,16 +1,18 @@
 "use client";
 
-import type { Messages } from "@bas/i18n";
+import { LogOut, MailCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
-import { FormMessage } from "./ui";
+import type { AuthMessages } from "./schemas";
 
 interface Props {
   locale: string;
   email: string;
   emailVerified: boolean;
-  t: Messages["auth"];
+  t: AuthMessages;
 }
 
 export function AccountActions({ locale, email, emailVerified, t }: Props) {
@@ -29,24 +31,22 @@ export function AccountActions({ locale, email, emailVerified, t }: Props) {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="flex flex-wrap items-center gap-3">
       {!emailVerified &&
         (sent ? (
-          <FormMessage tone="info">{t.verificationSent}</FormMessage>
+          <Alert variant="info" className="w-auto">
+            <AlertDescription>{t.auth.verificationSent}</AlertDescription>
+          </Alert>
         ) : (
-          <button type="button" onClick={resend} className="text-sm text-sky-text underline">
-            {t.resendVerification}
-          </button>
+          <Button variant="outline" onClick={resend}>
+            <MailCheck strokeWidth={1.75} />
+            {t.auth.resendVerification}
+          </Button>
         ))}
-      <div>
-        <button
-          type="button"
-          onClick={signOut}
-          className="rounded border border-slate-300 px-4 py-2 text-sm font-medium hover:bg-slate-50"
-        >
-          {t.signOut}
-        </button>
-      </div>
+      <Button variant="ghost" onClick={signOut}>
+        <LogOut strokeWidth={1.75} />
+        {t.auth.signOut}
+      </Button>
     </div>
   );
 }

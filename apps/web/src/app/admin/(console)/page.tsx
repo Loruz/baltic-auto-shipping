@@ -1,3 +1,3 @@
 export default function AdminHome() {
-  return <h1 className="font-heading text-2xl font-bold">Operator console</h1>;
+  return <h1 className="text-heading-l">Operator console</h1>;
 }

@@ -1,4 +1,4 @@
-import { AuthCard } from "@/components/auth/ui";
+import { AuthCard } from "@/components/auth/AuthCard";
 import { SignUpForm } from "@/components/auth/SignUpForm";
 import { resolveLocale } from "@/lib/locale";
 
@@ -6,7 +6,7 @@ export default async function SignUpPage({ params }: PageProps<"/[locale]/sign-u
   const { locale, t } = await resolveLocale(params);
   return (
     <AuthCard title={t.auth.signUp}>
-      <SignUpForm locale={locale} t={t.auth} />
+      <SignUpForm locale={locale} t={t} />
     </AuthCard>
   );
 }

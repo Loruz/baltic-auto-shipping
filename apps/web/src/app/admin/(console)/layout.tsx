@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { StaffSignOut } from "@/components/admin/StaffSignOut";
 import { requireStaff } from "@/server/session";
 
@@ -6,9 +7,10 @@ export default async function ConsoleLayout({ children }: LayoutProps<"/admin">)
   const { user } = await requireStaff();
   return (
     <>
-      <header className="flex items-center gap-4 bg-night px-4 py-3 text-white">
-        <span className="font-heading font-bold">Admin</span>
-        <span className="ml-auto text-sm text-slate-300">
+      <header className="flex items-center gap-4 bg-harbour px-4 py-2 text-white">
+        <Image src="/brand/baltic-logo.svg" alt="Baltic Auto Shipping" width={215} height={32} />
+        <span className="text-label text-white/70">Admin</span>
+        <span className="ml-auto text-body-s text-white/80">
           {user.email} · {user.role}
         </span>
         <StaffSignOut />

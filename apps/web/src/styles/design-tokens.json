@@ -1,0 +1,478 @@
+{
+ "name": "Baltic Auto Shipping",
+ "version": 1,
+ "color": {
+  "themes": [
+   {
+    "id": "light",
+    "name": "Light"
+   },
+   {
+    "id": "dark",
+    "name": "Dark"
+   }
+  ],
+  "tokens": [
+   {
+    "name": "surface",
+    "value": {
+     "light": "#F3F5FA",
+     "dark": "#0A111D"
+    },
+    "usage": "Page background behind every screen. Baltic light grey."
+   },
+   {
+    "name": "surface-raised",
+    "value": {
+     "light": "#FFFFFF",
+     "dark": "#111A29"
+    },
+    "usage": "Cards, panels, the bid panel, form fields."
+   },
+   {
+    "name": "surface-sunken",
+    "value": {
+     "light": "#E6ECF4",
+     "dark": "#060B14"
+    },
+    "usage": "Photo frames, table header rows, inset wells such as the landed-cost total."
+   },
+   {
+    "name": "line",
+    "value": {
+     "light": "#DDE4EE",
+     "dark": "#222E43"
+    },
+    "usage": "Hairline dividers and card borders. Decorative only; never the only edge of a control."
+   },
+   {
+    "name": "line-strong",
+    "value": {
+     "light": "#76849A",
+     "dark": "#5A6A85"
+    },
+    "usage": "Input, checkbox and toggle borders. 3.4:1 on surface-raised and surface."
+   },
+   {
+    "name": "ink",
+    "value": {
+     "light": "#0F172A",
+     "dark": "#E7ECF3"
+    },
+    "usage": "Headings, body copy and figures on surface, surface-raised and surface-sunken."
+   },
+   {
+    "name": "ink-muted",
+    "value": {
+     "light": "#475569",
+     "dark": "#A3AFC2"
+    },
+    "usage": "Secondary copy, spec labels, helper text on any surface. Baltic slate."
+   },
+   {
+    "name": "ink-subtle",
+    "value": {
+     "light": "#5F6C82",
+     "dark": "#8C99AE"
+    },
+    "usage": "Meta lines (lot number, yard, timestamps) on surface and surface-raised. Not for small text on surface-sunken."
+   },
+   {
+    "name": "brand",
+    "value": {
+     "light": "#204D85",
+     "dark": "#8DB4E8"
+    },
+    "usage": "Baltic blue, the primary colour from shipbaltic.com. Primary buttons, the nav bar, headings accents, links, selected filters. 7.2:1+ as text on every surface."
+   },
+   {
+    "name": "on-brand",
+    "value": {
+     "light": "#FFFFFF",
+     "dark": "#0A111D"
+    },
+    "usage": "Text and icons on a brand fill."
+   },
+   {
+    "name": "brand-soft",
+    "value": {
+     "light": "#E8F2FF",
+     "dark": "#142540"
+    },
+    "usage": "Selected rows, active filter chips, info notices. Brand text on it holds 7.5:1."
+   },
+   {
+    "name": "accent",
+    "value": {
+     "light": "#AD4409",
+     "dark": "#FF8F55"
+    },
+    "usage": "Bid orange for TEXT: the cutoff countdown, the customer's own max-bid figure, \"Your max bid\" badges. 4.9:1+ on every surface. For filled bid buttons use bid."
+   },
+   {
+    "name": "on-accent",
+    "value": {
+     "light": "#FFFFFF",
+     "dark": "#1A0A00"
+    },
+    "usage": "Text on an accent fill (rare; prefer bid)."
+   },
+   {
+    "name": "accent-soft",
+    "value": {
+     "light": "#FFF1E8",
+     "dark": "#33190C"
+    },
+    "usage": "Background of the 'Your max bid' strip and the cutoff warning."
+   },
+   {
+    "name": "bid",
+    "value": {
+     "light": "#FF6B1A",
+     "dark": "#FF6B1A"
+    },
+    "usage": "Baltic orange, exactly as on shipbaltic.com. Fill of the money action only: Place max bid, Raise bid, the held part of the buying-power meter, the bid marker on the price range. Always with on-bid text, never white (white is 2.85:1)."
+   },
+   {
+    "name": "on-bid",
+    "value": {
+     "light": "#0F172A",
+     "dark": "#1A0A00"
+    },
+    "usage": "Near-black text and icons on a bid fill. 6.3:1."
+   },
+   {
+    "name": "success",
+    "value": {
+     "light": "#11713F",
+     "dark": "#5CCB92"
+    },
+    "usage": "Won, KYC approved, payment received. Always paired with a word."
+   },
+   {
+    "name": "success-soft",
+    "value": {
+     "light": "#E3F4EA",
+     "dark": "#0F2A1D"
+    },
+    "usage": "Background of success badges and notices."
+   },
+   {
+    "name": "warning",
+    "value": {
+     "light": "#955300",
+     "dark": "#F2B654"
+    },
+    "usage": "Pending seller approval, payment due soon, bank transfer awaited."
+   },
+   {
+    "name": "warning-soft",
+    "value": {
+     "light": "#FCF1DC",
+     "dark": "#2E2108"
+    },
+    "usage": "Background of warning badges and notices."
+   },
+   {
+    "name": "danger",
+    "value": {
+     "light": "#B42318",
+     "dark": "#FF7B6E"
+    },
+    "usage": "Outbid, lost, overdue, field errors. Always paired with a word or icon; never told apart from success by hue alone."
+   },
+   {
+    "name": "danger-soft",
+    "value": {
+     "light": "#FCE8E6",
+     "dark": "#34130F"
+    },
+    "usage": "Background of danger badges and error notices."
+   },
+   {
+    "name": "brand-deep",
+    "value": {
+     "light": "#003B6F",
+     "dark": "#050B16"
+    },
+    "usage": "Baltic deep blue. Dark header row, source chips, start of gradients; always with white text (11.3:1)."
+   },
+   {
+    "name": "harbour",
+    "value": {
+     "light": "#11203A",
+     "dark": "#0E2B45"
+    },
+    "usage": "Baltic night navy from the shipbaltic.com hero. Dark panels and the end of hero and footer gradients."
+   },
+   {
+    "name": "sea",
+    "value": {
+     "light": "#156FA3",
+     "dark": "#5BC0EB"
+    },
+    "usage": "Baltic sky blue, deepened so it works as text and under white text (5.5:1). Step numbers, feature icons, secondary links, the used part of the buying-power meter. Never for the money action."
+   },
+   {
+    "name": "on-sea",
+    "value": {
+     "light": "#FFFFFF",
+     "dark": "#04121F"
+    },
+    "usage": "Text and icons on a sea fill."
+   },
+   {
+    "name": "sea-soft",
+    "value": {
+     "light": "#E7F5FB",
+     "dark": "#0B2233"
+    },
+    "usage": "Background of sea icons, feature chips and the landed-cost total."
+   },
+   {
+    "name": "sky",
+    "value": {
+     "light": "#209DD8",
+     "dark": "#4FB8E6"
+    },
+    "usage": "Baltic sky blue, exactly as on shipbaltic.com. Decorative only: gradients, the footer rule, icon fills on dark panels. Never as text on light surfaces (3.05:1)."
+   },
+   {
+    "name": "sand",
+    "value": {
+     "light": "#F7F2EA",
+     "dark": "#121925"
+    },
+    "usage": "Warm section background (How it works) that breaks up the cool greys."
+   },
+   {
+    "name": "focus",
+    "value": {
+     "light": "#1D4ED8",
+     "dark": "#8AB4FF"
+    },
+    "usage": "2px solid focus ring with 2px offset on every interactive element. 5.7:1+ on all surfaces."
+   }
+  ]
+ },
+ "type": {
+  "fonts": [],
+  "families": {
+   "display": "\"Montserrat\", \"Helvetica Neue\", Arial, sans-serif",
+   "sans": "\"IBM Plex Sans\", \"Segoe UI\", system-ui, sans-serif",
+   "mono": "\"IBM Plex Mono\", ui-monospace, Menlo, Consolas, monospace"
+  },
+  "groups": [
+   {
+    "name": "Display",
+    "family": "display",
+    "styles": [
+     {
+      "name": "display-l",
+      "fontSize": "44px",
+      "lineHeight": "48px",
+      "fontWeight": 700,
+      "letterSpacing": "-0.02em",
+      "sample": "Licensed. Trusted. Cars from Copart and IAAI to Klaipėda.",
+      "usage": "Marketing hero only. One per page."
+     },
+     {
+      "name": "heading-l",
+      "fontSize": "30px",
+      "lineHeight": "36px",
+      "fontWeight": 700,
+      "letterSpacing": "-0.015em",
+      "sample": "2021 Tesla Model 3 Long Range",
+      "usage": "Page title: lot title, account section title."
+     },
+     {
+      "name": "heading-m",
+      "fontSize": "22px",
+      "lineHeight": "28px",
+      "fontWeight": 600,
+      "sample": "Estimated landed cost",
+      "usage": "Panel and section titles."
+     },
+     {
+      "name": "heading-s",
+      "fontSize": "17px",
+      "lineHeight": "24px",
+      "fontWeight": 600,
+      "sample": "2019 Toyota RAV4 XLE",
+      "usage": "Lot card titles, table group headers."
+     }
+    ]
+   },
+   {
+    "name": "Text",
+    "family": "sans",
+    "styles": [
+     {
+      "name": "body-l",
+      "fontSize": "17px",
+      "lineHeight": "26px",
+      "fontWeight": 400,
+      "sample": "Your deposit is refundable. Buying power comes back when a bid ends.",
+      "usage": "Lead paragraphs, plan descriptions."
+     },
+     {
+      "name": "body",
+      "fontSize": "15px",
+      "lineHeight": "22px",
+      "fontWeight": 400,
+      "sample": "Bidding closes 1 hour before the live auction.",
+      "usage": "Default UI and running text."
+     },
+     {
+      "name": "body-strong",
+      "fontSize": "15px",
+      "lineHeight": "22px",
+      "fontWeight": 600,
+      "sample": "Primary damage: Front end",
+      "usage": "Emphasis inside body, button labels."
+     },
+     {
+      "name": "body-s",
+      "fontSize": "13px",
+      "lineHeight": "18px",
+      "fontWeight": 400,
+      "sample": "Copart · Dallas, TX · Sale Tue 25 Nov, 10:00 CST",
+      "usage": "Meta lines, helper text, table cells in dense views."
+     },
+     {
+      "name": "label",
+      "fontSize": "12px",
+      "lineHeight": "16px",
+      "fontWeight": 600,
+      "letterSpacing": "0.06em",
+      "sample": "BUYING POWER",
+      "usage": "Uppercase eyebrow labels over figures and spec groups."
+     }
+    ]
+   },
+   {
+    "name": "Figures",
+    "family": "sans",
+    "styles": [
+     {
+      "name": "figure-xl",
+      "fontSize": "36px",
+      "lineHeight": "40px",
+      "fontWeight": 600,
+      "letterSpacing": "-0.01em",
+      "sample": "€14,820",
+      "usage": "The landed total on the lot page, available buying power. Tabular figures."
+     },
+     {
+      "name": "figure-m",
+      "fontSize": "20px",
+      "lineHeight": "26px",
+      "fontWeight": 600,
+      "sample": "$6,400",
+      "usage": "Current bid and max bid on cards and panels. Tabular figures."
+     },
+     {
+      "name": "data",
+      "fontSize": "13px",
+      "lineHeight": "18px",
+      "fontWeight": 500,
+      "family": "mono",
+      "sample": "VIN 5YJ3E1EB2MF912345 · Lot 63144366",
+      "usage": "VINs, lot numbers, odometer readings: anything a customer copies or checks character by character."
+     }
+    ]
+   }
+  ]
+ },
+ "spacing": {
+  "tokens": [
+   {
+    "name": "space-1",
+    "value": "4px",
+    "usage": "Icon-to-label gap, badge inner padding."
+   },
+   {
+    "name": "space-2",
+    "value": "8px",
+    "usage": "Gap between related controls, chip rows."
+   },
+   {
+    "name": "space-3",
+    "value": "12px",
+    "usage": "Field padding, gap inside a lot card body."
+   },
+   {
+    "name": "space-4",
+    "value": "16px",
+    "usage": "Card padding, page side gutter on phones."
+   },
+   {
+    "name": "space-6",
+    "value": "24px",
+    "usage": "Panel padding, grid gap between lot cards."
+   },
+   {
+    "name": "space-8",
+    "value": "32px",
+    "usage": "Between page sections."
+   },
+   {
+    "name": "space-12",
+    "value": "48px",
+    "usage": "Top of page content under the header."
+   }
+  ]
+ },
+ "radius": {
+  "tokens": [
+   {
+    "name": "radius-sm",
+    "value": "4px",
+    "usage": "Badges, chips, checkboxes."
+   },
+   {
+    "name": "radius-md",
+    "value": "8px",
+    "usage": "Buttons, inputs, photo frames."
+   },
+   {
+    "name": "radius-lg",
+    "value": "12px",
+    "usage": "Cards and panels."
+   },
+   {
+    "name": "radius-pill",
+    "value": "999px",
+    "usage": "The header search bar, the user chip, tabs, toggle tracks, the buying-power meter and the price-range bar. Never on buttons or cards."
+   }
+  ]
+ },
+ "shadow": {
+  "tokens": [
+   {
+    "name": "shadow-card",
+    "value": {
+     "light": "0 1px 2px rgba(14,26,43,0.05), 0 2px 8px rgba(19,41,75,0.06)",
+     "dark": "0 1px 2px rgba(0,0,0,0.35)"
+    },
+    "usage": "Cards and panels at rest."
+   },
+   {
+    "name": "shadow-raised",
+    "value": {
+     "light": "0 2px 4px rgba(14,26,43,0.06), 0 14px 32px -8px rgba(19,41,75,0.22)",
+     "dark": "0 2px 4px rgba(0,0,0,0.4), 0 14px 32px -8px rgba(0,0,0,0.6)"
+    },
+    "usage": "Lot cards on hover, the sticky bid panel, the hero car finder."
+   },
+   {
+    "name": "shadow-overlay",
+    "value": {
+     "light": "0 24px 56px -12px rgba(10,24,48,0.35), 0 4px 12px rgba(10,24,48,0.10)",
+     "dark": "0 24px 56px -12px rgba(0,0,0,0.7)"
+    },
+    "usage": "Dialogs, menus, the bid confirmation sheet."
+   }
+  ]
+ }
+}
