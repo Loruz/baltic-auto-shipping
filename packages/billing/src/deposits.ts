@@ -7,7 +7,9 @@ import {
   auditLog,
   bids,
   buyingPowerAccounts,
+  buyingPowerEntries,
   customerProfiles,
+  depositRefundRequests,
   depositTransactions,
   deposits,
   planVersions,
@@ -317,6 +319,8 @@ export interface RecordRefundInput {
   origin: TxOrigin;
   /** The admin who refunded from /admin; null for webhooks. */
   createdBy: string | null;
+  /** Platform reservation key, also passed through provider refund metadata. */
+  refundRequestKey?: string;
 }
 
 /**
@@ -325,6 +329,19 @@ export interface RecordRefundInput {
  */
 export async function recordRefund(tx: Tx, input: RecordRefundInput): Promise<boolean> {
   const deposit = await depositForPayment(tx, input.paymentObjectId);
+  // Reconcile the reservation even when the webhook recorded this refund before /admin did.
+  if (input.refundRequestKey) {
+    await tx
+      .update(depositRefundRequests)
+      .set({ completedAt: sql`coalesce(${depositRefundRequests.completedAt}, now())` })
+      .where(
+        and(
+          eq(depositRefundRequests.idempotencyKey, input.refundRequestKey),
+          eq(depositRefundRequests.depositId, deposit.id),
+          eq(depositRefundRequests.amountEurCents, input.amountEurCents),
+        ),
+      );
+  }
   const [row] = await tx
     .insert(depositTransactions)
     .values({
@@ -417,15 +434,22 @@ async function closeDispute(tx: Tx, event: Extract<PaymentEvent, { type: "disput
     .returning({ id: depositTransactions.id });
   if (!row || !event.won) return;
 
-  await postEntry(tx, {
-    userId: deposit.userId,
-    kind: "grant",
-    amountUsdCents: buyingPowerFor(opened.amountEurCents, deposit),
-    actorType: "stripe",
-    depositId: deposit.id,
-    reason: "dispute won",
-    idempotencyKey: `deposit-tx:${row.id}`,
-  });
+  // The opening revoke may have been capped (or skipped at zero). Restore exactly what it took.
+  const [revoked] = await tx
+    .select({ amountUsdCents: buyingPowerEntries.amountUsdCents })
+    .from(buyingPowerEntries)
+    .where(eq(buyingPowerEntries.idempotencyKey, `deposit-tx:${opened.id}`));
+  if (revoked) {
+    await postEntry(tx, {
+      userId: deposit.userId,
+      kind: "grant",
+      amountUsdCents: revoked.amountUsdCents,
+      actorType: "stripe",
+      depositId: deposit.id,
+      reason: "dispute won",
+      idempotencyKey: `deposit-tx:${row.id}`,
+    });
+  }
   await refreshDepositStatus(tx, deposit);
 }
 
@@ -485,6 +509,12 @@ export async function remainingEurCents(tx: Db | Tx, depositId: number): Promise
  * paid deposit left, they no longer hold a plan.
  */
 async function refreshDepositStatus(tx: Tx, deposit: Deposit) {
+  // Serialize the plan lookup with other deposits even when no ledger entry was needed.
+  await tx
+    .select({ userId: buyingPowerAccounts.userId })
+    .from(buyingPowerAccounts)
+    .where(eq(buyingPowerAccounts.userId, deposit.userId))
+    .for("update");
   const remaining = await remainingEurCents(tx, deposit.id);
   const closed = remaining <= 0;
   await tx
@@ -555,7 +585,19 @@ export async function hasOpenBids(tx: Db | Tx, userId: string): Promise<boolean>
 async function checkDeduction(tx: Tx, depositId: number, amountEurCents: number | undefined) {
   const deposit = await lockDeposit(tx, eq(deposits.id, depositId));
   if (!deposit) throw new BillingError("DEPOSIT_NOT_FOUND");
-  const remaining = deposit.status === "succeeded" ? await remainingEurCents(tx, depositId) : 0;
+  const [reserved] = await tx
+    .select({ amount: sql<string>`coalesce(sum(${depositRefundRequests.amountEurCents}), 0)` })
+    .from(depositRefundRequests)
+    .where(
+      and(
+        eq(depositRefundRequests.depositId, depositId),
+        isNull(depositRefundRequests.completedAt),
+      ),
+    );
+  const remaining =
+    deposit.status === "succeeded"
+      ? (await remainingEurCents(tx, depositId)) - Number(reserved?.amount ?? 0)
+      : 0;
   if (remaining <= 0) throw new BillingError("NOTHING_TO_REFUND");
   const amount = amountEurCents ?? remaining;
   if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error(`Invalid amount ${amount}`);
@@ -573,19 +615,45 @@ export interface StaffDepositAction {
 }
 
 /**
- * Refund from /admin (plan §4.5): refund at the provider first, then record it. The webhook for the
- * same refund then finds the row and changes nothing.
+ * Reserve the amount under the deposit lock before calling the provider. An uncertain provider
+ * failure keeps the reservation: retry the same key, never release money that may have refunded.
+ * Both the response and the webhook reconcile the reservation and record the refund atomically.
  */
 export async function refundDeposit(
   db: Db,
   provider: PaymentProvider,
   input: StaffDepositAction,
 ): Promise<void> {
-  const { deposit, amount } = await db.transaction(async (tx) => {
+  const prepared = await db.transaction(async (tx) => {
+    const deposit = await lockDeposit(tx, eq(deposits.id, input.depositId));
+    if (!deposit) throw new BillingError("DEPOSIT_NOT_FOUND");
+    const [existing] = await tx
+      .select()
+      .from(depositRefundRequests)
+      .where(eq(depositRefundRequests.idempotencyKey, input.idempotencyKey));
+    if (existing) {
+      if (
+        existing.depositId !== input.depositId ||
+        (input.amountEurCents !== undefined && input.amountEurCents !== existing.amountEurCents)
+      ) {
+        throw new Error("Refund idempotency key was already used for a different request");
+      }
+      if (existing.completedAt) return null;
+      return { deposit, amount: existing.amountEurCents, adminUserId: existing.createdBy };
+    }
     const checked = await checkDeduction(tx, input.depositId, input.amountEurCents);
     if (await hasOpenBids(tx, checked.deposit.userId)) throw new BillingError("REFUND_BLOCKED");
-    return checked;
+    if (!deposit.stripePaymentIntentId) throw new Error(`Deposit ${deposit.id} has no payment`);
+    await tx.insert(depositRefundRequests).values({
+      idempotencyKey: input.idempotencyKey,
+      depositId: input.depositId,
+      amountEurCents: checked.amount,
+      createdBy: input.adminUserId,
+    });
+    return { ...checked, adminUserId: input.adminUserId };
   });
+  if (!prepared) return;
+  const { deposit, amount, adminUserId } = prepared;
   if (!deposit.stripePaymentIntentId) throw new Error(`Deposit ${deposit.id} has no payment`);
 
   const { refundObjectId } = await provider.refund(
@@ -599,10 +667,11 @@ export async function refundDeposit(
       paymentObjectId: deposit.stripePaymentIntentId!,
       amountEurCents: amount,
       origin: "platform",
-      createdBy: input.adminUserId,
+      createdBy: adminUserId,
+      refundRequestKey: input.idempotencyKey,
     });
     if (isNew) {
-      await audit(tx, input.adminUserId, "deposit.refund", deposit.id, {
+      await audit(tx, adminUserId, "deposit.refund", deposit.id, {
         amountEurCents: amount,
         refundObjectId,
       });

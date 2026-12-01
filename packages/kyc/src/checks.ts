@@ -31,11 +31,20 @@ export async function startKycCheck(
     .where(eq(customerProfiles.userId, input.userId));
   if (profile?.approvedAt) throw new KycAlreadyApprovedError();
 
+  // Keep provider latency outside the transaction, then recheck under the same lock as results.
   const session = await provider.startSession(input.userId, input.returnUrl);
-  await db.insert(kycChecks).values({
-    userId: input.userId,
-    provider: provider.name,
-    providerSessionId: session.providerSessionId,
+  await db.transaction(async (tx) => {
+    const [current] = await tx
+      .select({ approvedAt: customerProfiles.kycApprovedAt })
+      .from(customerProfiles)
+      .where(eq(customerProfiles.userId, input.userId))
+      .for("update");
+    if (current?.approvedAt) throw new KycAlreadyApprovedError();
+    await tx.insert(kycChecks).values({
+      userId: input.userId,
+      provider: provider.name,
+      providerSessionId: session.providerSessionId,
+    });
   });
   return session.redirectUrl;
 }
@@ -50,16 +59,21 @@ export async function applyKycResult(
   result: KycWebhookResult,
 ): Promise<boolean> {
   return db.transaction(async (tx) => {
-    const [check] = await tx
-      .select()
-      .from(kycChecks)
-      .where(
-        and(
-          eq(kycChecks.provider, provider),
-          eq(kycChecks.providerSessionId, result.providerSessionId),
-        ),
-      )
+    const session = and(
+      eq(kycChecks.provider, provider),
+      eq(kycChecks.providerSessionId, result.providerSessionId),
+    );
+    const [owner] = await tx.select({ userId: kycChecks.userId }).from(kycChecks).where(session);
+    if (!owner) return false;
+
+    // Always lock the customer before a check, including when starting a newer session.
+    // This keeps latest-check selection and the profile update in one serialized operation.
+    await tx
+      .select({ userId: customerProfiles.userId })
+      .from(customerProfiles)
+      .where(eq(customerProfiles.userId, owner.userId))
       .for("update");
+    const [check] = await tx.select().from(kycChecks).where(session).for("update");
     if (!check) return false;
     // A late progress update never reopens a decided check.
     if (FINAL_KYC_STATUSES.includes(check.status)) return true;

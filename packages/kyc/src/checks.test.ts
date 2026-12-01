@@ -1,5 +1,5 @@
 /** KYC checks against a real, freshly migrated Postgres (plan §4.2 step 2). */
-import { createDb, type Db } from "@bas/db";
+import { createDb, type Db, type Tx } from "@bas/db";
 import { customerProfiles, kycChecks } from "@bas/db/schema";
 import { openScratchDatabase } from "@bas/db/testing";
 import { eq, sql } from "drizzle-orm";
@@ -27,6 +27,14 @@ function webhook(sessionId: string, status: KycStatus, signWith = secret) {
   return provider.parseWebhook(body, headers);
 }
 
+function deferred<T = void>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 it("rejects a fake webhook with a wrong signature", async () => {
   await expect(webhook("fake_x", "approved", "other-secret")).rejects.toThrow("signature");
   await expect(webhook("fake_x", "approved")).resolves.toMatchObject({ status: "approved" });
@@ -40,7 +48,7 @@ describe.skipIf(!baseUrl)("KYC checks against Postgres", () => {
 
   beforeAll(async () => {
     const scratch = await openScratchDatabase(baseUrl!, "kyc_test");
-    const created = createDb(scratch.url, { max: 2, onnotice: () => {} });
+    const created = createDb(scratch.url, { max: 4, onnotice: () => {} });
     db = created.db;
     close = async () => {
       await created.client.end();
@@ -109,6 +117,80 @@ describe.skipIf(!baseUrl)("KYC checks against Postgres", () => {
     const newer = await start(userId);
     await applyKycResult(db, "fake", await webhook(newer, "approved"));
     await applyKycResult(db, "fake", await webhook(older, "declined"));
+    expect(await approvedAt(userId)).not.toBeNull();
+  });
+
+  it("rechecks approval after a slow provider starts a session", async () => {
+    const userId = await customer();
+    const older = await start(userId);
+    const entered = deferred();
+    const release = deferred();
+    const slowProvider = {
+      name: provider.name,
+      parseWebhook: provider.parseWebhook.bind(provider),
+      async startSession(id: string, back: string) {
+        entered.resolve();
+        await release.promise;
+        return provider.startSession(id, back);
+      },
+    };
+    const starting = startKycCheck(db, slowProvider, {
+      userId,
+      returnUrl: "http://localhost/back",
+    }).catch((error: unknown) => error);
+    await entered.promise;
+    try {
+      await applyKycResult(db, "fake", await webhook(older, "approved"));
+    } finally {
+      release.resolve();
+    }
+    expect(await starting).toBeInstanceOf(KycAlreadyApprovedError);
+    const checks = await db.select().from(kycChecks).where(eq(kycChecks.userId, userId));
+    expect(checks).toHaveLength(1);
+    expect(await approvedAt(userId)).not.toBeNull();
+  });
+
+  it("serializes session insertion and result handling with customer approval", async () => {
+    const userId = await customer();
+    const older = await start(userId);
+    const locked = deferred<Tx>();
+    const release = deferred();
+    const blocker = db.transaction(async (tx) => {
+      await tx
+        .select()
+        .from(customerProfiles)
+        .where(eq(customerProfiles.userId, userId))
+        .for("update");
+      locked.resolve(tx);
+      await release.promise;
+    });
+    const tx = await locked.promise;
+    const applying = applyKycResult(db, "fake", await webhook(older, "approved"));
+    const starting = start(userId).catch((error: unknown) => error);
+    try {
+      // Observe both operations waiting in Postgres, without assuming JavaScript scheduling.
+      await expect
+        .poll(async () => {
+          const [row] = await db.execute<{ waiting: number }>(sql`
+            select count(*)::int as waiting from pg_stat_activity
+            where datname = current_database() and wait_event_type = 'Lock'
+              and query like '%"customer_profiles"%'
+          `);
+          return row!.waiting;
+        })
+        .toBe(2);
+      await tx
+        .update(customerProfiles)
+        .set({ kycApprovedAt: new Date() })
+        .where(eq(customerProfiles.userId, userId));
+    } finally {
+      release.resolve();
+      await Promise.allSettled([blocker, applying, starting]);
+    }
+    expect(await applying).toBe(true);
+    expect(await starting).toBeInstanceOf(KycAlreadyApprovedError);
+    const checks = await db.select().from(kycChecks).where(eq(kycChecks.userId, userId));
+    expect(checks).toHaveLength(1);
     expect(await approvedAt(userId)).not.toBeNull();
   });
 

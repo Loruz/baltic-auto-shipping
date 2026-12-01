@@ -58,6 +58,7 @@ export const fakeStripeEvents = {
     paymentIntent: string;
     amountEurCents: number;
     initiatedBy?: "platform";
+    refundRequestKey?: string;
   }) =>
     fakeEvent(
       "refund.created",
@@ -68,7 +69,10 @@ export const fakeStripeEvents = {
         amount: input.amountEurCents,
         currency: "eur",
         payment_intent: input.paymentIntent,
-        metadata: input.initiatedBy ? { initiated_by: input.initiatedBy } : {},
+        metadata: {
+          ...(input.initiatedBy ? { initiated_by: input.initiatedBy } : {}),
+          ...(input.refundRequestKey ? { refund_request_key: input.refundRequestKey } : {}),
+        },
       },
       input.refundId,
     ),
@@ -144,6 +148,7 @@ export class FakePaymentProvider implements PaymentProvider {
         paymentIntent: paymentObjectId,
         amountEurCents,
         initiatedBy: "platform",
+        refundRequestKey: idempotencyKey,
       }),
     );
     return { refundObjectId };

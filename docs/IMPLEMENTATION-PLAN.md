@@ -205,7 +205,7 @@ The `bids.reconcile` job is added in Milestone 6. Until then, sync has no effect
 
 **Stripe webhook** at `/api/webhooks/stripe`:
 - It checks the signature and does `INSERT … ON CONFLICT (id) DO NOTHING` into `stripe_events`, then returns 200.
-- The `stripe.process` job (critical queue) works through unprocessed events oldest first. Each handler is idempotent because it is keyed on the Stripe object ID, so events arriving out of order or twice are safe.
+- The `stripe.process` job (critical queue) takes never-attempted events oldest first, then retries the least recently attempted events. Failed events keep their error and attempt time so they cannot permanently block newer payments. Each handler is idempotent because it is keyed on the Stripe object ID, so events arriving out of order or twice are safe.
 
 | Event | Effect |
 |---|---|
@@ -324,10 +324,10 @@ The `bp_accounts_nonneg_chk` constraint rejects any change that would make a tot
 | Action | Where it starts | Sequence |
 |---|---|---|
 | **Customer asks for a refund** | Customer account: "Request refund" button | Sets `deposits.refund_requested_at`. Message to the broker. Allowed at any time; staff approve. |
-| **Refund** | /admin (admin role, step-up) | **Blocked while the customer has active bids or unpaid won cars** (D2 default). (1) Call `stripe.refunds.create` with an idempotency key and `metadata.initiated_by=platform`. (2) Insert the refund row keyed by the `re_…` ID with `ON CONFLICT DO NOTHING`, plus the revoke. If the webhook got there first, step 2 does nothing. |
+| **Refund** | /admin (admin role, step-up) | **Blocked while the customer has active bids or unpaid won cars** (D2 default). (1) Under the deposit lock, reserve the amount in `deposit_refund_requests` keyed by the admin idempotency key. Pending reservations are unavailable to other refunds, forfeits and purchase deductions. (2) Call `stripe.refunds.create` with that key and metadata `initiated_by=platform`, `refund_request_key=<key>`. (3) The response or webhook atomically completes the reservation and inserts the refund keyed by `re_…`, plus the revoke. A lost response or uncertain provider error retains the reservation; retry the same key and original amount. |
 | Refund | Stripe dashboard | `refund.created` → the same insert keyed by `re_…` (`origin = stripe_dashboard` unless the metadata says platform) + revoke |
 | **Dispute opened** | Stripe | `charge.dispute.created` → `dispute_opened` row keyed by `dp_…`, **revoke immediately**, alert the broker |
-| Dispute closed | Stripe | `charge.dispute.closed`: **won** → `dispute_won` row and grant the buying power again. **Lost** → `dispute_lost` row (revoke already done). |
+| Dispute closed | Stripe | `charge.dispute.closed`: **won** → `dispute_won` row and restore exactly the buying power actually revoked when this dispute opened (possibly capped or zero). **Lost** → `dispute_lost` row (revoke already done). |
 | **Forfeit** | /admin (admin, step-up) | The broker enters an amount (default: everything left on the deposit). The row is keyed by an admin idempotency key, then revoke. |
 | **Apply to car price** | /admin (admin, step-up) | Same as forfeit, kind `apply_to_purchase` |
 

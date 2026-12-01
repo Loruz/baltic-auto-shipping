@@ -154,6 +154,16 @@ CREATE TABLE "customer_profiles" (
 	CONSTRAINT "customer_profiles_stripe_customer_id_unique" UNIQUE("stripe_customer_id")
 );
 --> statement-breakpoint
+CREATE TABLE "deposit_refund_requests" (
+	"idempotency_key" text PRIMARY KEY NOT NULL,
+	"deposit_id" bigint NOT NULL,
+	"amount_eur_cents" bigint NOT NULL,
+	"created_by" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"completed_at" timestamp with time zone,
+	CONSTRAINT "deposit_refund_requests_amount_chk" CHECK ("deposit_refund_requests"."amount_eur_cents" > 0)
+);
+--> statement-breakpoint
 CREATE TABLE "deposit_transactions" (
 	"id" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "deposit_transactions_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
 	"deposit_id" bigint NOT NULL,
@@ -413,6 +423,7 @@ CREATE TABLE "stripe_events" (
 	"type" text NOT NULL,
 	"payload" jsonb NOT NULL,
 	"received_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"last_attempt_at" timestamp with time zone,
 	"processed_at" timestamp with time zone,
 	"error" text
 );
@@ -540,6 +551,8 @@ ALTER TABLE "buying_power_entries" ADD CONSTRAINT "buying_power_entries_user_id_
 ALTER TABLE "buying_power_entries" ADD CONSTRAINT "buying_power_entries_deposit_id_deposits_id_fk" FOREIGN KEY ("deposit_id") REFERENCES "public"."deposits"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "buying_power_entries" ADD CONSTRAINT "buying_power_entries_bid_id_bids_id_fk" FOREIGN KEY ("bid_id") REFERENCES "public"."bids"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "customer_profiles" ADD CONSTRAINT "customer_profiles_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "deposit_refund_requests" ADD CONSTRAINT "deposit_refund_requests_deposit_id_deposits_id_fk" FOREIGN KEY ("deposit_id") REFERENCES "public"."deposits"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "deposit_refund_requests" ADD CONSTRAINT "deposit_refund_requests_created_by_user_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."user"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "deposit_transactions" ADD CONSTRAINT "deposit_transactions_deposit_id_deposits_id_fk" FOREIGN KEY ("deposit_id") REFERENCES "public"."deposits"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "deposit_transactions" ADD CONSTRAINT "deposit_transactions_bid_id_bids_id_fk" FOREIGN KEY ("bid_id") REFERENCES "public"."bids"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "deposit_transactions" ADD CONSTRAINT "deposit_transactions_created_by_user_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."user"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -585,6 +598,7 @@ CREATE INDEX "bids_user_status_idx" ON "bids" USING btree ("user_id","status");-
 CREATE INDEX "bids_status_cutoff_idx" ON "bids" USING btree ("status","cutoff_at");--> statement-breakpoint
 CREATE INDEX "bids_lot_idx" ON "bids" USING btree ("lot_id");--> statement-breakpoint
 CREATE INDEX "bp_entries_user_idx" ON "buying_power_entries" USING btree ("user_id","created_at");--> statement-breakpoint
+CREATE INDEX "deposit_refund_requests_pending_idx" ON "deposit_refund_requests" USING btree ("deposit_id") WHERE "deposit_refund_requests"."completed_at" is null;--> statement-breakpoint
 CREATE INDEX "deposit_tx_deposit_idx" ON "deposit_transactions" USING btree ("deposit_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "deposit_tx_stripe_kind_uq" ON "deposit_transactions" USING btree ("stripe_object_id","kind") WHERE "deposit_transactions"."stripe_object_id" is not null;--> statement-breakpoint
 CREATE INDEX "deposits_user_idx" ON "deposits" USING btree ("user_id");--> statement-breakpoint
@@ -604,7 +618,7 @@ CREATE UNIQUE INDEX "plan_versions_plan_version_uq" ON "plan_versions" USING btr
 CREATE UNIQUE INDEX "rate_cards_one_active_uq" ON "rate_cards" USING btree ("status") WHERE "rate_cards"."status" = 'active';--> statement-breakpoint
 CREATE INDEX "saved_searches_user_idx" ON "saved_searches" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "session_user_idx" ON "session" USING btree ("user_id");--> statement-breakpoint
-CREATE INDEX "stripe_events_unprocessed_idx" ON "stripe_events" USING btree ("received_at") WHERE "stripe_events"."processed_at" is null;--> statement-breakpoint
+CREATE INDEX "stripe_events_unprocessed_idx" ON "stripe_events" USING btree ("last_attempt_at" NULLS FIRST,"received_at","id") WHERE "stripe_events"."processed_at" is null;--> statement-breakpoint
 CREATE INDEX "sync_runs_feed_started_idx" ON "sync_runs" USING btree ("provider","feed","started_at");--> statement-breakpoint
 CREATE UNIQUE INDEX "tax_rates_uq" ON "tax_rates" USING btree ("rate_card_id","code");--> statement-breakpoint
 CREATE INDEX "towing_lookup_idx" ON "towing_rates" USING btree ("rate_card_id","yard_id","state");--> statement-breakpoint
