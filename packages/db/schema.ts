@@ -560,6 +560,29 @@ export const deposits = pgTable(
   ],
 );
 
+/** Refund intents reserve money before calling the provider; retries keep the original amount. */
+export const depositRefundRequests = pgTable(
+  "deposit_refund_requests",
+  {
+    idempotencyKey: text("idempotency_key").primaryKey(),
+    depositId: bigint("deposit_id", { mode: "number" })
+      .notNull()
+      .references(() => deposits.id),
+    amountEurCents: cents("amount_eur_cents").notNull(),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => user.id),
+    createdAt: createdAt(),
+    completedAt: ts("completed_at"),
+  },
+  (t) => [
+    index("deposit_refund_requests_pending_idx")
+      .on(t.depositId)
+      .where(sql`${t.completedAt} is null`),
+    check("deposit_refund_requests_amount_chk", sql`${t.amountEurCents} > 0`),
+  ],
+);
+
 /**
  * Every money movement on a deposit, from either side of the Stripe sync.
  * Remaining deposit = payment − refund − forfeit − apply_to_purchase − dispute_lost
@@ -605,12 +628,13 @@ export const stripeEvents = pgTable(
     type: text("type").notNull(),
     payload: jsonb("payload").notNull(),
     receivedAt: ts("received_at").notNull().defaultNow(),
+    lastAttemptAt: ts("last_attempt_at"),
     processedAt: ts("processed_at"),
     error: text("error"),
   },
   (t) => [
     index("stripe_events_unprocessed_idx")
-      .on(t.receivedAt)
+      .on(t.lastAttemptAt.asc().nullsFirst(), t.receivedAt, t.id)
       .where(sql`${t.processedAt} is null`),
   ],
 );

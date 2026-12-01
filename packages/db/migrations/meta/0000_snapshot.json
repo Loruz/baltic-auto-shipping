@@ -1286,6 +1286,105 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.deposit_refund_requests": {
+      "name": "deposit_refund_requests",
+      "schema": "",
+      "columns": {
+        "idempotency_key": {
+          "name": "idempotency_key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "deposit_id": {
+          "name": "deposit_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "amount_eur_cents": {
+          "name": "amount_eur_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "completed_at": {
+          "name": "completed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "deposit_refund_requests_pending_idx": {
+          "name": "deposit_refund_requests_pending_idx",
+          "columns": [
+            {
+              "expression": "deposit_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"deposit_refund_requests\".\"completed_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "deposit_refund_requests_deposit_id_deposits_id_fk": {
+          "name": "deposit_refund_requests_deposit_id_deposits_id_fk",
+          "tableFrom": "deposit_refund_requests",
+          "tableTo": "deposits",
+          "columnsFrom": [
+            "deposit_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "deposit_refund_requests_created_by_user_id_fk": {
+          "name": "deposit_refund_requests_created_by_user_id_fk",
+          "tableFrom": "deposit_refund_requests",
+          "tableTo": "user",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "deposit_refund_requests_amount_chk": {
+          "name": "deposit_refund_requests_amount_chk",
+          "value": "\"deposit_refund_requests\".\"amount_eur_cents\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.deposit_transactions": {
       "name": "deposit_transactions",
       "schema": "",
@@ -3755,6 +3854,12 @@
           "notNull": true,
           "default": "now()"
         },
+        "last_attempt_at": {
+          "name": "last_attempt_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "processed_at": {
           "name": "processed_at",
           "type": "timestamp with time zone",
@@ -3773,7 +3878,19 @@
           "name": "stripe_events_unprocessed_idx",
           "columns": [
             {
+              "expression": "last_attempt_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "first"
+            },
+            {
               "expression": "received_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

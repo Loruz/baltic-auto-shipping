@@ -22,6 +22,7 @@ export type PaymentEvent =
       paymentObjectId: string;
       amountEurCents: number;
       origin: TxOrigin;
+      refundRequestKey?: string;
     }
   | { type: "refund.failed"; refundObjectId: string; paymentObjectId: string }
   | {
@@ -47,6 +48,7 @@ export interface PaymentProvider {
   createCheckout(request: CheckoutRequest): Promise<{ sessionId: string; url: string }>;
   /** Closes an unpaid checkout so it can't be paid later. Throws if it was already completed. */
   expireCheckout(sessionId: string): Promise<void>;
+  /** Include initiated_by=platform and refund_request_key=idempotencyKey in refund metadata. */
   refund(
     paymentObjectId: string,
     amountEurCents: number,

@@ -325,6 +325,20 @@ table customer_profiles {
   updated_at "timestamp with time zone" [not null, default: `now()`]
 }
 
+table deposit_refund_requests {
+  idempotency_key text [pk, not null]
+  deposit_id bigint [not null]
+  amount_eur_cents bigint [not null]
+  created_by text [not null]
+  created_at "timestamp with time zone" [not null, default: `now()`]
+  completed_at "timestamp with time zone"
+
+  indexes {
+    deposit_id [name: 'deposit_refund_requests_pending_idx']
+
+  }
+}
+
 table deposit_transactions {
   id bigint [pk, not null]
   deposit_id bigint [not null]
@@ -639,11 +653,12 @@ table stripe_events {
   type text [not null]
   payload jsonb [not null]
   received_at "timestamp with time zone" [not null, default: `now()`]
+  last_attempt_at "timestamp with time zone"
   processed_at "timestamp with time zone"
   error text
 
   indexes {
-    received_at [name: 'stripe_events_unprocessed_idx']
+    (last_attempt_at, received_at, id) [name: 'stripe_events_unprocessed_idx']
   }
 }
 
@@ -814,6 +829,10 @@ ref buying_power_entries_deposit_id_deposits_id_fk: buying_power_entries.deposit
 ref buying_power_entries_bid_id_bids_id_fk: buying_power_entries.bid_id > bids.id [delete: no action, update: no action]
 
 ref customer_profiles_user_id_user_id_fk: customer_profiles.user_id > user.id [delete: cascade, update: no action]
+
+ref deposit_refund_requests_deposit_id_deposits_id_fk: deposit_refund_requests.deposit_id > deposits.id [delete: no action, update: no action]
+
+ref deposit_refund_requests_created_by_user_id_fk: deposit_refund_requests.created_by > user.id [delete: no action, update: no action]
 
 ref deposit_transactions_deposit_id_deposits_id_fk: deposit_transactions.deposit_id > deposits.id [delete: no action, update: no action]
 

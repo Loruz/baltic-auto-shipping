@@ -1,6 +1,6 @@
 /**
- * The `stripe.process` job (plan §4.2): works through unprocessed `stripe_events`, oldest first.
- * Each event runs in its own transaction; a failed event keeps its error and is retried next run.
+ * The `stripe.process` job (plan §4.2): processes new events before the least recently tried ones.
+ * Each event runs in its own transaction; failed events keep their error and rotate for retry.
  */
 import type { Db } from "@bas/db";
 import { stripeEvents } from "@bas/db/schema";
@@ -30,11 +30,20 @@ export async function processStripeEvents(db: Db, { limit = 100 } = {}): Promise
             attempted.length > 0 ? notInArray(stripeEvents.id, attempted) : undefined,
           ),
         )
-        .orderBy(asc(stripeEvents.receivedAt), asc(stripeEvents.id))
+        .orderBy(
+          sql`${stripeEvents.lastAttemptAt} asc nulls first`,
+          asc(stripeEvents.receivedAt),
+          asc(stripeEvents.id),
+        )
         .limit(1)
         .for("update", { skipLocked: true });
       if (!row) return null;
       attempted.push(row.id);
+      // Persist outside the savepoint so a full failed batch cannot block later events forever.
+      await tx
+        .update(stripeEvents)
+        .set({ lastAttemptAt: sql`clock_timestamp()` })
+        .where(eq(stripeEvents.id, row.id));
 
       try {
         // A savepoint, so a failed event rolls back its own changes but keeps its error.

@@ -79,6 +79,7 @@ export function toPaymentEvent(event: Stripe.Event): PaymentEvent | null {
         paymentObjectId,
         amountEurCents: refund.amount,
         origin: refund.metadata?.initiated_by === "platform" ? "platform" : "stripe_dashboard",
+        refundRequestKey: refund.metadata?.refund_request_key,
       };
     }
     case "refund.failed": {
