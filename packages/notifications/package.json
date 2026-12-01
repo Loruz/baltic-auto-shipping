@@ -14,6 +14,7 @@
   "dependencies": {
     "@bas/config": "workspace:*",
     "@bas/db": "workspace:*",
+    "drizzle-orm": "0.45.4",
     "nodemailer": "10.6.1"
   },
   "devDependencies": {

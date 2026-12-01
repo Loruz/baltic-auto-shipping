@@ -1,4 +1,5 @@
 import { parseServerEnv } from "@bas/config/env";
+import { createDb } from "@bas/db";
 import { Queue, Worker } from "bullmq";
 import { Redis } from "ioredis";
 import pino from "pino";
@@ -34,7 +35,8 @@ for (const schedule of SCHEDULES) {
   );
 }
 
-const ctx = { log, heartbeatUrl: env.BETTERSTACK_HEARTBEAT_URL };
+const database = createDb(env.DATABASE_URL);
+const ctx = { log, db: database.db, heartbeatUrl: env.BETTERSTACK_HEARTBEAT_URL };
 const workers = queueNames.map((name) => {
   const worker = new Worker(name, processorFor(name, ctx), {
     connection,
@@ -57,6 +59,7 @@ async function shutdown(signal: string) {
   await Promise.all(workers.map((w) => w.close()));
   await Promise.all(Object.values(queues).map((q) => q.close()));
   await connection.quit();
+  await database.client.end();
   process.exit(0);
 }
 process.on("SIGINT", () => void shutdown("SIGINT"));

@@ -50,8 +50,7 @@ insert into rate_cards(name,status) values ('v1','active');
 select pg_temp.expect_violation($q$insert into rate_cards(name,status) values ('v2','active')$q$, 'rate_cards_one_active_uq');
 
 -- T6 Stripe refund recorded twice (admin path + webhook)
-insert into plans(code,name) values ('basic','Basic');
-insert into plan_versions(plan_id,version,deposit_eur_cents,buying_power_usd_cents,max_active_bids) values (1,1,150000,1000000,2);
+-- plan_versions row 1 (Basic v1) comes from the default_plans migration
 insert into deposits(user_id,plan_version_id,amount_eur_cents,grants_buying_power_usd_cents,status) values ('u1',1,150000,1000000,'succeeded');
 insert into deposit_transactions(deposit_id,kind,origin,amount_eur_cents,stripe_object_id) values (1,'refund','platform',150000,'re_123');
 select pg_temp.expect_violation($q$insert into deposit_transactions(deposit_id,kind,origin,amount_eur_cents,stripe_object_id) values (1,'refund','stripe_dashboard',150000,'re_123')$q$, 'deposit_tx_stripe_kind_uq');
