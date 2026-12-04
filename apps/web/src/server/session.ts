@@ -32,3 +32,10 @@ export async function requireStaff(): Promise<Session> {
   if (access === "setup-2fa") redirect("/admin/two-factor/setup");
   return session;
 }
+
+/** Admin-only console pages and actions (plan §5: deposits, plans). Operators get a 404. */
+export async function requireAdmin(): Promise<Session> {
+  const session = await requireStaff();
+  if (session.user.role !== "admin") notFound();
+  return session;
+}
