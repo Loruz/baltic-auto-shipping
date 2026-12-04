@@ -6,7 +6,8 @@
   "nav": {
     "search": "Search",
     "account": "Account",
-    "signIn": "Sign in"
+    "signIn": "Sign in",
+    "plans": "Plans"
   },
   "auth": {
     "signIn": "Sign in",
@@ -40,5 +41,79 @@
     "invalidEmail": "Enter an email address, e.g. name@example.com.",
     "passwordTooShort": "The password needs at least 10 characters.",
     "codeFormat": "Enter the 6-digit code."
+  },
+  "plans": {
+    "title": "Deposit plans",
+    "intro": "A plan is a refundable deposit. It gives you buying power: the total of your max bids at any one time. You get the deposit back when you leave, as long as no won car is left unpaid.",
+    "currencyNote": "The deposit is paid in euros. Buying power and bids are in US dollars, the auctions' currency.",
+    "deposit": "Deposit",
+    "buyingPower": "Buying power",
+    "activeBids": "Active bids at once",
+    "perLotCap": "Max bid per car",
+    "noPerLotCap": "No limit",
+    "custom": "Your own plan",
+    "choose": "Choose",
+    "upgrade": "Upgrade for {amount} more",
+    "current": "Your current plan",
+    "lower": "Smaller than your plan",
+    "signUpToChoose": "Create an account to choose",
+    "stepsTitle": "Before you pay a deposit",
+    "stepEmail": "Confirm your email",
+    "stepKyc": "Verify your identity",
+    "stepPay": "Pay the deposit by card or bank transfer",
+    "stepDone": "Done"
+  },
+  "billingErrors": {
+    "EMAIL_NOT_VERIFIED": "Confirm your email first. The link is in your sign-up email, or send it again from your account.",
+    "KYC_REQUIRED": "Verify your identity before you pay a deposit.",
+    "PLAN_NOT_AVAILABLE": "This plan is no longer available. Choose another one.",
+    "ALREADY_ON_PLAN": "You already have this plan.",
+    "NOT_AN_UPGRADE": "You can only move to a bigger plan. To leave a plan, request a refund.",
+    "TRANSFER_PENDING": "We are still waiting for your bank transfer. You can choose another plan once it arrives.",
+    "generic": "That didn't work. Please try again."
+  },
+  "account": {
+    "kycTitle": "Identity check",
+    "kycApproved": "Identity verified",
+    "kycNone": "Not verified yet. You need this before you pay a deposit.",
+    "kycPending": "We are checking your documents.",
+    "kycDeclined": "The check did not pass. You can try again.",
+    "kycStart": "Verify my identity",
+    "kycRetry": "Try again",
+    "planTitle": "Plan and buying power",
+    "noPlan": "You have no plan yet. Choose one to start bidding.",
+    "choosePlan": "Choose a plan",
+    "upgradePlan": "Upgrade plan",
+    "planLine": "{name} plan · up to {bids} active bids",
+    "available": "Available",
+    "granted": "Total",
+    "reserved": "In active bids",
+    "consumed": "Used by won cars",
+    "depositsTitle": "Deposits",
+    "colDate": "Date",
+    "colPlan": "Plan",
+    "colAmount": "Amount",
+    "colMethod": "Paid by",
+    "colStatus": "Status",
+    "colRemaining": "Left",
+    "upgradeMark": "upgrade",
+    "method": {
+      "card": "Card",
+      "bank_transfer": "Bank transfer"
+    },
+    "depositStatus": {
+      "pending": "Waiting for payment",
+      "succeeded": "Paid",
+      "failed": "Failed",
+      "canceled": "Cancelled",
+      "closed": "Closed"
+    },
+    "transferWaiting": "We are waiting for your bank transfer. Buying power is added when the money arrives, usually within 1–2 working days.",
+    "transferDetails": "Transfer details",
+    "paymentReturned": "Thank you. You can see your deposit's status below.",
+    "refundRequest": "Request a refund",
+    "refundHint": "We check that you have no active bids or unpaid cars, then return the deposit to the card or account you paid from.",
+    "refundRequested": "Request received. We will contact you.",
+    "refundPending": "Refund requested on {date}."
   }
 }

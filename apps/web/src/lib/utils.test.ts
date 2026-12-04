@@ -19,3 +19,10 @@ describe("cn", () => {
     expect(cn("text-body", "text-heading-s")).toBe("text-heading-s");
   });
 });
+
+it("fills message placeholders and leaves unknown ones", async () => {
+  const { fill } = await import("./locale");
+  expect(fill("{name} plan · {bids} bids {x}", { name: "Pro", bids: 10 })).toBe(
+    "Pro plan · 10 bids {x}",
+  );
+});

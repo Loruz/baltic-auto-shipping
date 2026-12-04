@@ -6,7 +6,8 @@
   "nav": {
     "search": "Paieška",
     "account": "Paskyra",
-    "signIn": "Prisijungti"
+    "signIn": "Prisijungti",
+    "plans": "Planai"
   },
   "auth": {
     "signIn": "Prisijungti",
@@ -40,5 +41,79 @@
     "invalidEmail": "Įveskite el. pašto adresą, pvz. vardas@pavyzdys.lt.",
     "passwordTooShort": "Slaptažodis turi būti bent 10 simbolių.",
     "codeFormat": "Įveskite 6 skaitmenų kodą."
+  },
+  "plans": {
+    "title": "Depozito planai",
+    "intro": "Planas – tai grąžinamas depozitas. Jis suteikia pirkimo galią: bendrą jūsų maksimalių statymų sumą vienu metu. Depozitą atgausite, kai nuspręsite baigti, jei neturėsite neapmokėtų automobilių.",
+    "currencyNote": "Depozitas mokamas eurais. Pirkimo galia ir statymai skaičiuojami JAV doleriais, aukcionų valiuta.",
+    "deposit": "Depozitas",
+    "buyingPower": "Pirkimo galia",
+    "activeBids": "Aktyvių statymų vienu metu",
+    "perLotCap": "Didžiausias statymas vienam automobiliui",
+    "noPerLotCap": "Be ribos",
+    "custom": "Jums skirtas planas",
+    "choose": "Rinktis",
+    "upgrade": "Pakelti, primokant {amount}",
+    "current": "Jūsų dabartinis planas",
+    "lower": "Mažesnis už jūsų planą",
+    "signUpToChoose": "Registruotis ir rinktis",
+    "stepsTitle": "Prieš mokant depozitą",
+    "stepEmail": "Patvirtinkite el. paštą",
+    "stepKyc": "Patvirtinkite tapatybę",
+    "stepPay": "Sumokėkite depozitą kortele arba banko pervedimu",
+    "stepDone": "Atlikta"
+  },
+  "billingErrors": {
+    "EMAIL_NOT_VERIFIED": "Pirmiausia patvirtinkite el. paštą. Nuorodą rasite registracijos laiške arba paskyroje.",
+    "KYC_REQUIRED": "Prieš mokant depozitą reikia patvirtinti tapatybę.",
+    "PLAN_NOT_AVAILABLE": "Šis planas nebegalioja. Pasirinkite kitą.",
+    "ALREADY_ON_PLAN": "Jūs jau turite šį planą.",
+    "NOT_AN_UPGRADE": "Galima pereiti tik į didesnį planą. Norėdami baigti planą, paprašykite grąžinti depozitą.",
+    "TRANSFER_PENDING": "Dar laukiame jūsų banko pervedimo. Kitą planą galėsite rinktis, kai pinigai bus gauti.",
+    "generic": "Nepavyko. Bandykite dar kartą."
+  },
+  "account": {
+    "kycTitle": "Tapatybės patikra",
+    "kycApproved": "Tapatybė patvirtinta",
+    "kycNone": "Dar nepatvirtinta. To reikia prieš mokant depozitą.",
+    "kycPending": "Tikriname jūsų dokumentus.",
+    "kycDeclined": "Patikra nepavyko. Galite bandyti dar kartą.",
+    "kycStart": "Patvirtinti tapatybę",
+    "kycRetry": "Bandyti dar kartą",
+    "planTitle": "Planas ir pirkimo galia",
+    "noPlan": "Dar neturite plano. Pasirinkite planą, kad galėtumėte statyti.",
+    "choosePlan": "Pasirinkti planą",
+    "upgradePlan": "Pakelti planą",
+    "planLine": "Planas {name} · iki {bids} aktyvių statymų",
+    "available": "Laisva",
+    "granted": "Iš viso",
+    "reserved": "Aktyviuose statymuose",
+    "consumed": "Laimėtiems automobiliams",
+    "depositsTitle": "Depozitai",
+    "colDate": "Data",
+    "colPlan": "Planas",
+    "colAmount": "Suma",
+    "colMethod": "Mokėjimo būdas",
+    "colStatus": "Būsena",
+    "colRemaining": "Liko",
+    "upgradeMark": "plano pakėlimas",
+    "method": {
+      "card": "Kortelė",
+      "bank_transfer": "Banko pervedimas"
+    },
+    "depositStatus": {
+      "pending": "Laukiama mokėjimo",
+      "succeeded": "Apmokėta",
+      "failed": "Nepavyko",
+      "canceled": "Atšaukta",
+      "closed": "Uždaryta"
+    },
+    "transferWaiting": "Laukiame jūsų banko pervedimo. Pirkimo galią suteiksime, kai pinigai bus gauti, paprastai per 1–2 darbo dienas.",
+    "transferDetails": "Pervedimo duomenys",
+    "paymentReturned": "Ačiū. Depozito būseną matote žemiau.",
+    "refundRequest": "Prašyti grąžinti depozitą",
+    "refundHint": "Patikrinsime, ar neturite aktyvių statymų ar neapmokėtų automobilių, ir grąžinsime depozitą į kortelę ar sąskaitą, iš kurios mokėjote.",
+    "refundRequested": "Prašymas gautas. Susisieksime su jumis.",
+    "refundPending": "Prašymas grąžinti depozitą pateiktas {date}."
   }
 }

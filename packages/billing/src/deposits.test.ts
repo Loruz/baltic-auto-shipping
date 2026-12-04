@@ -23,6 +23,8 @@ import type Stripe from "stripe";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   BillingError,
+  billingSummary,
+  plansFor,
   FakePaymentProvider,
   deductDeposit,
   fakeStripeEvents as fake,
@@ -537,6 +539,60 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
       .from(notifications)
       .where(eq(notifications.template, "broker.refund_requested"));
     expect(message).toMatchObject({ channel: "email", recipient: "broker@demo.invalid" });
+  });
+
+  it("lists the open plans and summarises buying power and deposits for the account page", async () => {
+    const userId = await customer();
+    const other = await customer();
+    const [custom] = await db
+      .insert(plans)
+      .values({
+        code: `custom-${userId}`,
+        name: "Dealer",
+        isPublic: false,
+        assignedUserId: userId,
+        sortOrder: 40,
+      })
+      .returning();
+    await db.execute(
+      sql`insert into plan_versions(plan_id, version, deposit_eur_cents, buying_power_usd_cents, max_active_bids)
+          values (${custom!.id}, 1, 900000, 10000000, 20)`,
+    );
+    expect((await plansFor(db, null)).map((p) => p.code)).toEqual(["basic", "standard", "pro"]);
+    expect((await plansFor(db, other)).map((p) => p.code)).toEqual(["basic", "standard", "pro"]);
+    const mine = await plansFor(db, userId);
+    expect(mine.map((p) => p.code)).toEqual(["basic", "standard", "pro", `custom-${userId}`]);
+    expect(mine[0]).toMatchObject({
+      depositEurCents: 135_000,
+      buyingPowerUsdCents: 1_000_000,
+      maxActiveBids: 2,
+      isCustom: false,
+    });
+    expect(mine[3]!.isCustom).toBe(true);
+
+    expect(await billingSummary(db, userId)).toMatchObject({
+      grantedUsdCents: 0,
+      availableUsdCents: 0,
+      plan: null,
+      deposits: [],
+    });
+    await checkout(userId); // abandoned, replaced by the next one: not listed
+    const paid = await payByCard(userId, "standard");
+    const summary = await billingSummary(db, userId);
+    expect(summary).toMatchObject({
+      grantedUsdCents: 3_000_000,
+      availableUsdCents: 3_000_000,
+      plan: { name: "Standard", maxActiveBids: 5 },
+    });
+    expect(summary.deposits).toHaveLength(1);
+    expect(summary.deposits[0]).toMatchObject({
+      id: paid.id,
+      status: "succeeded",
+      planName: "Standard",
+      isUpgrade: false,
+      amountEurCents: 270_000,
+      remainingEurCents: 270_000,
+    });
   });
 
   it("a bank transfer with no open transfer deposit alerts the broker", async () => {

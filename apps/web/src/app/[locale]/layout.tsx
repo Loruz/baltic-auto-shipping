@@ -43,6 +43,9 @@ export default async function LocaleLayout({ children, params }: LayoutProps<"/[
             <Link href={`/${locale}/search`} className="text-body-strong hover:underline">
               {t.nav.search}
             </Link>
+            <Link href={`/${locale}/plans`} className="text-body-strong hover:underline">
+              {t.nav.plans}
+            </Link>
             <HeaderAccountLink
               locale={locale}
               labels={{ account: t.nav.account, signIn: t.nav.signIn }}
