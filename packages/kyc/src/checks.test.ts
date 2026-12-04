@@ -10,6 +10,7 @@ import {
   FakeKycProvider,
   KycAlreadyApprovedError,
   applyKycResult,
+  kycSummary,
   signFakeKycWebhook,
   startKycCheck,
   type KycStatus,
@@ -96,6 +97,22 @@ describe.skipIf(!baseUrl)("KYC checks against Postgres", () => {
     await applyKycResult(db, "fake", await webhook(sessionId, "approved"));
     expect(await approvedAt(userId)).not.toBeNull();
     await expect(start(userId)).rejects.toBeInstanceOf(KycAlreadyApprovedError);
+  });
+
+  it("summarises the latest check for the account page", async () => {
+    const userId = await customer();
+    expect(await kycSummary(db, userId)).toEqual({ approvedAt: null, latest: null });
+    const first = await start(userId);
+    await applyKycResult(db, "fake", await webhook(first, "declined"));
+    expect(await kycSummary(db, userId)).toMatchObject({
+      approvedAt: null,
+      latest: { status: "declined" },
+    });
+    const second = await start(userId);
+    await applyKycResult(db, "fake", await webhook(second, "approved"));
+    const summary = await kycSummary(db, userId);
+    expect(summary.approvedAt).not.toBeNull();
+    expect(summary.latest?.status).toBe("approved");
   });
 
   it("a late progress update never reopens a decided check", async () => {

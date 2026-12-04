@@ -1,4 +1,10 @@
-// M2: verify the signature, store the event idempotently, return 200; a worker job processes it (§4.2).
-export async function POST() {
-  return Response.json({ error: "not implemented" }, { status: 501 });
+import { receiveKycWebhook } from "@/server/kyc-webhook";
+
+// Plan §4.2 step 2. An unknown session still gets 200, so the provider doesn't retry it forever.
+export async function POST(request: Request) {
+  const outcome = await receiveKycWebhook(await request.text(), request.headers);
+  if (outcome === "bad_signature") {
+    return Response.json({ error: "bad signature" }, { status: 400 });
+  }
+  return Response.json({ ok: true, outcome });
 }

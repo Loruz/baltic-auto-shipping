@@ -113,3 +113,28 @@ export async function applyKycResult(
     return true;
   });
 }
+
+export interface KycSummary {
+  /** Set while the latest check is approved; this is what the deposit checkout requires. */
+  approvedAt: Date | null;
+  /** The newest check, if any, so the account page can show "in progress" or "declined". */
+  latest: { status: KycStatus; reason: string | null; createdAt: Date } | null;
+}
+
+export async function kycSummary(db: Db, userId: string): Promise<KycSummary> {
+  const [profile] = await db
+    .select({ approvedAt: customerProfiles.kycApprovedAt })
+    .from(customerProfiles)
+    .where(eq(customerProfiles.userId, userId));
+  const [latest] = await db
+    .select({
+      status: kycChecks.status,
+      reason: kycChecks.decisionReason,
+      createdAt: kycChecks.createdAt,
+    })
+    .from(kycChecks)
+    .where(eq(kycChecks.userId, userId))
+    .orderBy(desc(kycChecks.id))
+    .limit(1);
+  return { approvedAt: profile?.approvedAt ?? null, latest: latest ?? null };
+}
