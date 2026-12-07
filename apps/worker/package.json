@@ -10,7 +10,8 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "lots:load-fixtures": "tsx --env-file-if-exists=../../.env scripts/load-fixture-lots.ts"
+    "lots:load-fixtures": "tsx --env-file-if-exists=../../.env scripts/load-fixture-lots.ts",
+    "apibara:check": "tsx --env-file-if-exists=../../.env scripts/apibara-check.ts"
   },
   "dependencies": {
     "@bas/auctions": "workspace:*",

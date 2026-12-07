@@ -99,6 +99,12 @@ export interface ChangesPage {
   refetch: ProviderLotRef[];
   cursor: string;
   hasMore: boolean;
+  /**
+   * The saved cursor was older than the provider keeps (apibara: 410 `cursor_expired`, about 14
+   * days). The feed restarted at the newest event, so changes were missed: sync marks every
+   * refresh slice overdue (§4.1).
+   */
+  expired?: boolean;
 }
 
 export interface LotDataProvider {

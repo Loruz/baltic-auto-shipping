@@ -1,4 +1,5 @@
 /** Picks the lot data provider for LOT_PROVIDER (plan §6). */
+import { ApibaraProvider } from "./apibara/provider.ts";
 import { findFixturesDir, FixturesProvider } from "./fixtures.ts";
 import type { LotDataProvider, LotProviderName } from "./types.ts";
 
@@ -14,7 +15,11 @@ export function fixturesFirstSaleAt(now = new Date()): Date {
 
 export function createLotProvider(
   name: LotProviderName,
-  { now = new Date(), fixturesDir }: { now?: Date; fixturesDir?: string } = {},
+  {
+    now = new Date(),
+    fixturesDir,
+    apibara,
+  }: { now?: Date; fixturesDir?: string; apibara?: { apiKey?: string; baseUrl?: string } } = {},
 ): LotDataProvider {
   if (name === "fixtures") {
     return new FixturesProvider({
@@ -22,5 +27,6 @@ export function createLotProvider(
       firstSaleAt: fixturesFirstSaleAt(now),
     });
   }
-  throw new Error("LOT_PROVIDER=apibara: the apibara adapter is not built yet");
+  if (!apibara?.apiKey) throw new Error("LOT_PROVIDER=apibara needs APIBARA_API_KEY");
+  return new ApibaraProvider({ apiKey: apibara.apiKey, baseUrl: apibara.baseUrl });
 }

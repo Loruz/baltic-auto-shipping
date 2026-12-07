@@ -11,6 +11,8 @@ export interface JobContext {
   heartbeatUrl: string | undefined;
   /** LOT_PROVIDER (plan §4.1); may be rebuilt between runs (fixtures roll forward daily). */
   lotProvider: () => LotDataProvider;
+  /** SYNC_REFRESH_REQUESTS_PER_RUN: the quota each `sync.refresh` run may spend. */
+  refreshRequestsPerRun: number;
 }
 
 type Processor = (job: Job, ctx: JobContext) => Promise<void>;
@@ -34,8 +36,9 @@ const processors: Record<string, Processor> = {
     const run = await syncChanges(db, lotProvider());
     log.info(run, "sync.changes");
   },
-  async "sync.refresh"(_job, { log, db, lotProvider }) {
-    const run = await syncRefresh(db, lotProvider());
+  async "sync.refresh"(_job, { log, db, lotProvider, refreshRequestsPerRun }) {
+    if (refreshRequestsPerRun === 0) return;
+    const run = await syncRefresh(db, lotProvider(), { maxRequests: refreshRequestsPerRun });
     if (run.slices > 0) log.info(run, "sync.refresh");
   },
   async "sync.results"(_job, { log, db, lotProvider }) {

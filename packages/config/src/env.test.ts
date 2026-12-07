@@ -10,6 +10,7 @@ const base = {
 
 const realProviders = {
   LOT_PROVIDER: "apibara",
+  APIBARA_API_KEY: "test-key",
   KYC_PROVIDER: "ondato",
   PAYMENT_PROVIDER: "stripe",
   EMAIL_TRANSPORT: "resend",
@@ -47,6 +48,10 @@ describe("parseServerEnv", () => {
     expect(() => parseServerEnv({ ...base, BETTER_AUTH_SECRET: "short" })).toThrow(
       /BETTER_AUTH_SECRET/,
     );
+  });
+
+  it("requires the apibara key when LOT_PROVIDER=apibara", () => {
+    expect(() => parseServerEnv({ ...base, LOT_PROVIDER: "apibara" })).toThrow(/APIBARA_API_KEY/);
   });
 
   it("accepts production with real providers", () => {
