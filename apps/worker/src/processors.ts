@@ -1,3 +1,4 @@
+import { syncChanges, syncRefresh, syncResults, type LotDataProvider } from "@bas/auctions";
 import { processStripeEvents } from "@bas/billing";
 import type { Db } from "@bas/db";
 import type { Job } from "bullmq";
@@ -8,6 +9,8 @@ export interface JobContext {
   log: Logger;
   db: Db;
   heartbeatUrl: string | undefined;
+  /** LOT_PROVIDER (plan §4.1); may be rebuilt between runs (fixtures roll forward daily). */
+  lotProvider: () => LotDataProvider;
 }
 
 type Processor = (job: Job, ctx: JobContext) => Promise<void>;
@@ -25,6 +28,19 @@ const processors: Record<string, Processor> = {
     // Failed events keep their error in stripe_events and are retried on the next run.
     for (const event of failed)
       log.error({ eventId: event.id, error: event.error }, "stripe event failed");
+  },
+  // Plan §4.1. Each run is recorded in sync_runs with its cursor and request count.
+  async "sync.changes"(_job, { log, db, lotProvider }) {
+    const run = await syncChanges(db, lotProvider());
+    log.info(run, "sync.changes");
+  },
+  async "sync.refresh"(_job, { log, db, lotProvider }) {
+    const run = await syncRefresh(db, lotProvider());
+    if (run.slices > 0) log.info(run, "sync.refresh");
+  },
+  async "sync.results"(_job, { log, db, lotProvider }) {
+    const run = await syncResults(db, lotProvider());
+    log.info(run, "sync.results");
   },
 };
 
