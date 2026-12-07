@@ -4,6 +4,7 @@
  */
 export const PAYMENT_PROVIDERS = ["stripe", "fake"] as const;
 
+export * from "./admin.ts";
 export * from "./deposits.ts";
 export * from "./errors.ts";
 export * from "./fake.ts";

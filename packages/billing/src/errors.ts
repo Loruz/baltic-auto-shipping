@@ -10,6 +10,8 @@ export const BILLING_ERRORS = [
   "NOTHING_TO_REFUND",
   "AMOUNT_TOO_HIGH",
   "REFUND_BLOCKED",
+  "INVALID_PLAN_TERMS",
+  "CUSTOMER_NOT_FOUND",
 ] as const;
 export type BillingErrorCode = (typeof BILLING_ERRORS)[number];
 
