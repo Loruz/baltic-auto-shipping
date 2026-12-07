@@ -19,7 +19,8 @@
     "db:migrate": "pnpm --filter @bas/db db:migrate",
     "db:reset": "pnpm --filter @bas/db db:reset",
     "db:dbml": "pnpm --filter @bas/db db:dbml",
-    "db:constraint-tests": "pnpm --filter @bas/db db:constraint-tests"
+    "db:constraint-tests": "pnpm --filter @bas/db db:constraint-tests",
+    "lots:load-fixtures": "pnpm --filter @bas/worker lots:load-fixtures"
   },
   "devDependencies": {
     "prettier": "3.10.1",

@@ -25,7 +25,11 @@ export const SCHEDULES: Schedule[] = [
   { queue: "maintenance", job: "heartbeat", everyMs: 1 * MIN },
   // The Stripe webhook also queues it at once; this run catches anything missed or failed.
   { queue: "critical", job: "stripe.process", everyMs: 1 * MIN },
-  // M3: { queue: "sync", job: "sync.changes", everyMs: 15 * MIN }, sync.soon (1 min), sync.refresh (15 min), sync.results (15 min)
+  // Plan §4.1 (defaults; site_settings overrides come with the settings page).
+  { queue: "sync", job: "sync.changes", everyMs: 15 * MIN },
+  { queue: "sync", job: "sync.refresh", everyMs: 15 * MIN },
+  { queue: "sync", job: "sync.results", everyMs: 15 * MIN },
+  // M6: sync.soon (1 min) re-reads lots with an active bid selling within 24 h.
   // M6: { queue: "critical", job: "bids.cutoff", everyMs: 1 * MIN }, bids.overdue (15 min), outbox.send (10 s)
   // M9: { queue: "maintenance", job: "alerts.check", everyMs: 5 * MIN }
   // M5: { queue: "maintenance", job: "fx.fetch", cron: "30 16 * * *", tz: "Europe/Vilnius" }

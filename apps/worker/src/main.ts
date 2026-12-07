@@ -1,3 +1,4 @@
+import { createLotProvider, fixturesFirstSaleAt, type LotDataProvider } from "@bas/auctions";
 import { parseServerEnv } from "@bas/config/env";
 import { createDb } from "@bas/db";
 import { Queue, Worker } from "bullmq";
@@ -36,7 +37,20 @@ for (const schedule of SCHEDULES) {
 }
 
 const database = createDb(env.DATABASE_URL);
-const ctx = { log, db: database.db, heartbeatUrl: env.BETTERSTACK_HEARTBEAT_URL };
+// One provider per fixtures day, so the replayed catalogue rolls forward without a restart.
+let lotProvider: { key: string; provider: LotDataProvider } | null = null;
+function currentLotProvider(): LotDataProvider {
+  const key = env.LOT_PROVIDER === "fixtures" ? fixturesFirstSaleAt().toISOString() : "apibara";
+  if (lotProvider?.key !== key)
+    lotProvider = { key, provider: createLotProvider(env.LOT_PROVIDER) };
+  return lotProvider.provider;
+}
+const ctx = {
+  log,
+  db: database.db,
+  heartbeatUrl: env.BETTERSTACK_HEARTBEAT_URL,
+  lotProvider: currentLotProvider,
+};
 const workers = queueNames.map((name) => {
   const worker = new Worker(name, processorFor(name, ctx), {
     connection,
