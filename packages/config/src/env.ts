@@ -33,6 +33,11 @@ export const serverEnvSchema = z
     STRIPE_WEBHOOK_SECRET: optional,
     APIBARA_API_KEY: optional,
     APIBARA_BASE_URL: optional,
+    /**
+     * Requests each 15-minute `sync.refresh` run may spend (plan §4.1). 25 suits apibara Pro
+     * (100k a month); about 6 keeps the 30k plan inside its quota. 0 turns the refresh off.
+     */
+    SYNC_REFRESH_REQUESTS_PER_RUN: z.coerce.number().int().min(0).default(25),
     ONDATO_CLIENT_ID: optional,
     ONDATO_CLIENT_SECRET: optional,
     ONDATO_WEBHOOK_SECRET: optional,
@@ -44,6 +49,13 @@ export const serverEnvSchema = z
     BETTERSTACK_HEARTBEAT_URL: optional,
   })
   .superRefine((env, ctx) => {
+    if (env.LOT_PROVIDER === "apibara" && !env.APIBARA_API_KEY) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["APIBARA_API_KEY"],
+        message: "APIBARA_API_KEY is required when LOT_PROVIDER=apibara",
+      });
+    }
     // §6 "Safety": stand-ins refuse to start in production.
     if (env.APP_ENV !== "production") return;
     const standIns: [keyof typeof env, string][] = [

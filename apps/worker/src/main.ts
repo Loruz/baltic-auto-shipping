@@ -42,7 +42,12 @@ let lotProvider: { key: string; provider: LotDataProvider } | null = null;
 function currentLotProvider(): LotDataProvider {
   const key = env.LOT_PROVIDER === "fixtures" ? fixturesFirstSaleAt().toISOString() : "apibara";
   if (lotProvider?.key !== key)
-    lotProvider = { key, provider: createLotProvider(env.LOT_PROVIDER) };
+    lotProvider = {
+      key,
+      provider: createLotProvider(env.LOT_PROVIDER, {
+        apibara: { apiKey: env.APIBARA_API_KEY, baseUrl: env.APIBARA_BASE_URL },
+      }),
+    };
   return lotProvider.provider;
 }
 const ctx = {
@@ -50,6 +55,7 @@ const ctx = {
   db: database.db,
   heartbeatUrl: env.BETTERSTACK_HEARTBEAT_URL,
   lotProvider: currentLotProvider,
+  refreshRequestsPerRun: env.SYNC_REFRESH_REQUESTS_PER_RUN,
 };
 const workers = queueNames.map((name) => {
   const worker = new Worker(name, processorFor(name, ctx), {

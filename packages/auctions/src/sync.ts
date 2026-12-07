@@ -337,6 +337,15 @@ export async function syncChanges(
     const totals: RunTotals = { upserted: 0, removed: 0, cursorTo: cursor };
     for (let page = 0; page < maxPages; page++) {
       const changes = await provider.listChanges(totals.cursorTo);
+      if (changes.expired) {
+        await db.insert(syncRuns).values({
+          provider: provider.name,
+          feed: REFRESH_RESET,
+          status: "succeeded",
+          error: "change cursor expired: every refresh slice is overdue",
+          finishedAt: sql`now()`,
+        });
+      }
       const fetched: ProviderLot[] = [];
       for (const ref of changes.refetch) {
         const lot = await provider.getLot(ref);
@@ -362,6 +371,8 @@ export interface RefreshOptions {
   daysAhead?: number;
 }
 
+/** Written when the change feed missed events; slices refreshed before it count as stale. */
+const REFRESH_RESET = "refresh:reset";
 const sliceFeed = (s: LotSlice) => `refresh:${s.source}:${"undated" in s ? "undated" : s.saleDay}`;
 
 /**
@@ -402,11 +413,14 @@ export async function syncRefresh(
     )
     .orderBy(desc(syncRuns.startedAt), desc(syncRuns.id));
 
+  const resetAt = history.find((r) => r.feed === REFRESH_RESET)?.startedAt ?? new Date(0);
   const plan = slices
     .map((slice) => {
       const feed = sliceFeed(slice);
       const runs = history.filter((r) => r.feed === feed);
-      const complete = runs.find((r) => r.status === "succeeded" && r.cursorTo === null);
+      const complete = runs.find(
+        (r) => r.status === "succeeded" && r.cursorTo === null && r.startedAt > resetAt,
+      );
       // Resume a slice whose newest run stopped part-way.
       const resume = runs[0]?.cursorTo ?? null;
       const soon =

@@ -206,6 +206,22 @@ describe.skipIf(!baseUrl)("lot sync against Postgres", () => {
     expect(due.slices).toBeLessThanOrEqual(8); // up to 4 sale days per platform, never the later ones
   });
 
+  it("an expired change cursor makes every refresh slice overdue", async () => {
+    const now = new Date();
+    const provider = new FixturesProvider({
+      dir,
+      firstSaleAt: new Date(now.getTime() + 3_600_000),
+    });
+    await syncRefresh(db, provider, { now, maxRequests: 1_000 });
+    expect((await syncRefresh(db, provider, { now, maxRequests: 1_000 })).slices).toBe(0);
+
+    const listChanges = provider.listChanges.bind(provider);
+    provider.listChanges = async (cursor) => ({ ...(await listChanges(cursor)), expired: true });
+    await syncChanges(db, provider, { maxPages: 1 });
+    const redo = await syncRefresh(db, provider, { now: new Date(), maxRequests: 1_000 });
+    expect(redo.slices).toBe(2 * 22); // every sale day plus the undated slice, per platform
+  });
+
   it("sync.results records outcomes for known lots and closes open ones", async () => {
     const all = new FixturesProvider({ dir }).allLots();
     const open = all.find((l) => l.status === "upcoming" && l.saleAt)!;
