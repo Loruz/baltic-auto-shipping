@@ -1489,11 +1489,29 @@
   align-self: end;
 }
 /* The photo frame's 56% svg rule is for its placeholder drawing, not icons in its buttons. */
-.bas-photo button svg { width: 16px; height: 16px; }
+.bas-photo button svg {
+  width: 16px;
+  height: 16px;
+}
 /* Card photo dots and the "view all" link on the last photo a card carries. */
-.bas-photo__dots i[data-on] { background: var(--ds-on-brand); }
-.bas-photo__more { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; background: color-mix(in srgb, var(--ds-harbour) 60%, transparent); color: var(--ds-on-brand); font-weight: 600; text-decoration: none; }
-.bas-photo__more:hover { color: var(--ds-on-brand); background: color-mix(in srgb, var(--ds-harbour) 72%, transparent); }
+.bas-photo__dots i[data-on] {
+  background: var(--ds-on-brand);
+}
+.bas-photo__more {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--ds-harbour) 60%, transparent);
+  color: var(--ds-on-brand);
+  font-weight: 600;
+  text-decoration: none;
+}
+.bas-photo__more:hover {
+  color: var(--ds-on-brand);
+  background: color-mix(in srgb, var(--ds-harbour) 72%, transparent);
+}
 /* Buttons keep their own text colour inside dark sections. */
 .bas-on-dark a.bas-btn--light,
 .bas-on-dark a.bas-btn--light:hover {
@@ -1504,10 +1522,26 @@
 }
 
 /* Grids that wrap to the screen width */
-.bas-lot-grid { display: grid; gap: 24px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
-.bas-make-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
-.bas-step-grid { display: grid; gap: 24px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
-.bas-foot-grid { display: grid; gap: 24px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.bas-lot-grid {
+  display: grid;
+  gap: 24px;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+}
+.bas-make-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+}
+.bas-step-grid {
+  display: grid;
+  gap: 24px;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+.bas-foot-grid {
+  display: grid;
+  gap: 24px;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
 
 /* Links in page content */
 .bas-link {
