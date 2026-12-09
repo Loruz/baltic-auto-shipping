@@ -612,6 +612,7 @@ CREATE UNIQUE INDEX "lots_source_external_uq" ON "lots" USING btree ("source","e
 CREATE INDEX "lots_vehicle_idx" ON "lots" USING btree ("vehicle_id");--> statement-breakpoint
 CREATE INDEX "lots_status_sale_idx" ON "lots" USING btree ("status","sale_at");--> statement-breakpoint
 CREATE INDEX "lots_synced_idx" ON "lots" USING btree ("synced_at");--> statement-breakpoint
+CREATE INDEX "lots_open_sale_idx" ON "lots" USING btree ("sale_at","id") WHERE "lots"."hidden_at" is null and "lots"."status" in ('upcoming', 'live');--> statement-breakpoint
 CREATE INDEX "notifications_queue_idx" ON "notifications" USING btree ("status","next_attempt_at");--> statement-breakpoint
 CREATE UNIQUE INDEX "ocean_rates_uq" ON "ocean_rates" USING btree ("rate_card_id","from_port_id","to_port_id","vehicle_type","method");--> statement-breakpoint
 CREATE UNIQUE INDEX "plan_versions_plan_version_uq" ON "plan_versions" USING btree ("plan_id","version");--> statement-breakpoint
@@ -626,5 +627,7 @@ CREATE INDEX "two_factor_secret_idx" ON "two_factor" USING btree ("secret");--> 
 CREATE INDEX "two_factor_user_idx" ON "two_factor" USING btree ("user_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "vehicles_vin_uq" ON "vehicles" USING btree ("vin") WHERE "vehicles"."vin" is not null;--> statement-breakpoint
 CREATE INDEX "vehicles_make_model_idx" ON "vehicles" USING btree ("make","model","year");--> statement-breakpoint
+CREATE INDEX "vehicles_make_trgm_idx" ON "vehicles" USING gin ("make" gin_trgm_ops);--> statement-breakpoint
+CREATE INDEX "vehicles_model_trgm_idx" ON "vehicles" USING gin ("model" gin_trgm_ops);--> statement-breakpoint
 CREATE INDEX "verification_identifier_idx" ON "verification" USING btree ("identifier");--> statement-breakpoint
 CREATE UNIQUE INDEX "yards_source_code_uq" ON "yards" USING btree ("source","external_code");

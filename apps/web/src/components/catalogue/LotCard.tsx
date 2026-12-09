@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   cardWhen,
   damageLabel,
+  formatOdometer,
   fuelLabel,
   lotHref,
   photoSize,
@@ -36,9 +37,7 @@ export function LotCard({
   const sold = lot.soldPriceUsdCents !== undefined;
   const price = sold ? lot.soldPriceUsdCents : lot.currentBidUsdCents;
   const meta = [
-    lot.odometer !== null
-      ? `${lot.odometer.toLocaleString(locale === "lt" ? "lt-LT" : "en-GB")} ${lot.odometerUnit}`
-      : null,
+    formatOdometer(lot.odometer, lot.odometerUnit, locale),
     yardLabel(lot.yardCity, lot.yardState) || null,
   ].filter(Boolean);
   const specs = [
@@ -48,49 +47,56 @@ export function LotCard({
   ].filter((s) => s.text);
 
   return (
-    <article className="ll-lot">
+    <article className="bas-lot">
       <PhotoCarousel
         images={lot.images.map((url) => photoSize(url, "card"))}
         total={lot.photoCount}
         title={title}
-        labels={{ prev: c.prevPhoto, next: c.nextPhoto, noPhoto: c.noPhoto, photoOf: c.photoOf }}
+        href={lotHref(locale, lot.source, lot.externalLotId)}
+        labels={{
+          prev: c.prevPhoto,
+          next: c.nextPhoto,
+          noPhoto: c.noPhoto,
+          photoOf: c.photoOf,
+          viewAll: t.lot.viewAllPhotos,
+        }}
       />
-      <div className="ll-lot__body">
-        <div className="ll-lot__chips">
-          <span className="ll-chip-source">{sourceName(lot.source)}</span>
+      <div className="bas-lot__body">
+        <div className="bas-lot__chips">
+          <span className="bas-chip-source">{sourceName(lot.source)}</span>
           {lot.runCondition === "run_and_drive" && (
-            <span className="ll-badge ll-badge--plain">{c.runDrive}</span>
+            <span className="bas-badge bas-badge--plain">{c.runDrive}</span>
           )}
         </div>
         <div>
-          <h3 className="ll-lot__title">
-            <Link className="ll-lot__link" href={lotHref(locale, lot.source, lot.externalLotId)}>
+          <h3 className="bas-lot__title">
+            <Link className="bas-lot__link" href={lotHref(locale, lot.source, lot.externalLotId)}>
               {title}
             </Link>
           </h3>
-          <div className="ll-lot__meta">
+          <div className="bas-lot__meta">
             {[...meta, lot.source === "iaai" ? c.stock : c.lot].join(" · ")}{" "}
-            <span className="ll-mono">{lot.externalLotId}</span>
+            <span className="bas-mono">{lot.externalLotId}</span>
           </div>
         </div>
         {specs.length > 0 && (
-          <div className="ll-specs-icons">
+          <div className="bas-specs-icons">
             {specs.map(({ icon: Icon, text }) => (
               <span key={text}>
-                <Icon className="ll-icon" aria-hidden="true" />
+                <Icon className="bas-icon" aria-hidden="true" />
                 {text}
               </span>
             ))}
           </div>
         )}
-        <div className="ll-lot__specs">
+        <div className="bas-lot__specs">
           {lot.primaryDamage && <span>{damageLabel(lot.primaryDamage, t.values)}</span>}
           {lot.titleType && <span>{sentenceCase(lot.titleType)}</span>}
         </div>
-        <div className="ll-lot__foot">
+        <div className="bas-lot__foot">
           <div>
-            <div className="ll-label">{sold ? c.soldFor : c.currentBid}</div>
-            <div className="ll-fig">
+            <div className="bas-label">{sold ? c.soldFor : c.currentBid}</div>
+            <div className="bas-fig">
               {price ? (
                 formatMoney(price, "USD", locale)
               ) : (
@@ -101,7 +107,7 @@ export function LotCard({
             </div>
           </div>
           <span
-            className={when.urgent ? "ll-cutoff" : "ll-lot__meta"}
+            className={when.urgent ? "bas-cutoff" : "bas-lot__meta"}
             style={{ textAlign: "right" }}
           >
             {when.text}

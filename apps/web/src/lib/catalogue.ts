@@ -6,6 +6,7 @@ import type { Locale, Messages } from "@bas/i18n";
 import type { Route } from "next";
 import { biddingCutoff } from "@bas/search";
 import { fill } from "./locale";
+import { formatNumber } from "./money";
 
 export { photoSize } from "./photos";
 
@@ -41,6 +42,10 @@ export function vehicleTitle(v: {
     .filter(Boolean)
     .join(" ");
 }
+
+/** "84 432 mi"; null without a reading. */
+export const formatOdometer = (value: number | null, unit: string, locale: Locale) =>
+  value === null ? null : `${formatNumber(value, locale)} ${unit}`;
 
 export const yardLabel = (city: string | null, state: string | null) =>
   [titleCase(city), state].filter(Boolean).join(", ");

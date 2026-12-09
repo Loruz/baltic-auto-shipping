@@ -10,6 +10,8 @@ import postgres from "postgres";
 export async function runMigrations(url: string) {
   const client = postgres(url, { max: 1, onnotice: () => {} });
   try {
+    // Extensions the schema relies on; a Drizzle schema can't declare them (trigram search, M4).
+    await client`create extension if not exists pg_trgm`;
     await migrate(drizzle(client), {
       migrationsFolder: fileURLToPath(new URL("./migrations", import.meta.url)),
     });

@@ -14,6 +14,7 @@ import {
   popularMakes,
   searchLots,
   similarSales,
+  vinHistory,
 } from "./index.ts";
 
 describe("parseCatalogueParams", () => {
@@ -134,7 +135,9 @@ describe.skipIf(!baseUrl)("catalogue queries against Postgres", () => {
     const soon = await searchLots(db, { ...none, sale: ["24h"] }, { now, pageSize: 500 });
     expect(soon.total).toBeGreaterThan(0);
     for (const l of soon.lots) {
-      expect(l.saleAt!.getTime() - now.getTime()).toBeLessThanOrEqual(86_400_000);
+      const ahead = l.saleAt!.getTime() - now.getTime();
+      expect(ahead).toBeLessThanOrEqual(86_400_000);
+      expect(ahead).toBeGreaterThanOrEqual(60 * 60_000); // bidding still open
     }
     const tba = await searchLots(db, { ...none, sale: ["tba"] }, { now });
     expect(tba.total).toBe(open.filter((l) => l.saleAt === null).length);
@@ -159,6 +162,9 @@ describe.skipIf(!baseUrl)("catalogue queries against Postgres", () => {
     expect(modelTotal).toBeGreaterThan(0);
     expect(modelTotal).toBeLessThanOrEqual(top.count);
     expect(withMake.makes[0]).toEqual(top); // the make list ignores the chosen make
+    const model = withMake.models[0]!.value;
+    const withModel = await catalogueFacets(db, { ...none, make: top.value, model }, { now });
+    expect(withModel.makes).toEqual(withMake.makes); // ...and the chosen model
   });
 
   it("hides lots staff hid, and the legend override wins", async () => {
@@ -177,6 +183,22 @@ describe.skipIf(!baseUrl)("catalogue queries against Postgres", () => {
       .update(lots)
       .set({ hiddenAt: null, exportStatusOverride: null })
       .where(eq(lots.id, row!.id));
+  });
+
+  it("leaves sales of hidden lots out of the VIN history", async () => {
+    const sold = all.find((l) => l.sale)!;
+    const [row] = await db
+      .select({ id: lots.id, vehicleId: lots.vehicleId })
+      .from(lots)
+      .where(eq(lots.externalLotId, sold.externalLotId));
+    const shows = async () =>
+      (await vinHistory(db, row!.vehicleId, -1)).some(
+        (h) => h.externalLotId === sold.externalLotId,
+      );
+    expect(await shows()).toBe(true);
+    await db.update(lots).set({ hiddenAt: new Date() }).where(eq(lots.id, row!.id));
+    expect(await shows()).toBe(false);
+    await db.update(lots).set({ hiddenAt: null }).where(eq(lots.id, row!.id));
   });
 
   it("fills the home rows and popular makes", async () => {

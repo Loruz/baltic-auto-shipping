@@ -1,10 +1,9 @@
-import { billingSummary } from "@bas/billing";
 import { LOCALES, isLocale, messages } from "@bas/i18n";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { SiteHeader, type HeaderAccount } from "@/components/site/SiteHeader";
-import { getDb } from "@/server/db";
+import { getBillingSummary } from "@/server/billing";
 import { getSession } from "@/server/session";
 import { fontVariables } from "../fonts";
 import "../globals.css";
@@ -25,7 +24,7 @@ export async function generateMetadata({ params }: LayoutProps<"/[locale]">): Pr
 async function headerAccount(): Promise<HeaderAccount | null> {
   const session = await getSession();
   if (!session) return null;
-  const billing = await billingSummary(getDb().db, session.user.id);
+  const billing = await getBillingSummary(session.user.id);
   return {
     name: session.user.name || session.user.email,
     availableUsdCents: billing.plan ? billing.availableUsdCents : null,

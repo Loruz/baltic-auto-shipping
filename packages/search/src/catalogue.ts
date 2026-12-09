@@ -60,7 +60,10 @@ function where(f: CatalogueFilters, now: Date, omit?: Facet): SQL {
   if (omit !== "make" && f.make) {
     parts.push(sql`${MAKE} = ${f.make.toUpperCase()}`);
   }
-  if (omit !== "model" && f.make && f.model) parts.push(sql`${MODEL} = ${f.model.toUpperCase()}`);
+  // The make list ignores the model too, or it would offer only the chosen make.
+  if (omit !== "model" && omit !== "make" && f.make && f.model) {
+    parts.push(sql`${MODEL} = ${f.model.toUpperCase()}`);
+  }
   if (f.yearFrom) parts.push(gte(vehicles.year, f.yearFrom));
   if (f.yearTo) parts.push(lte(vehicles.year, f.yearTo));
   if (f.odometerMax !== undefined) parts.push(lte(lots.odometer, f.odometerMax));
@@ -75,7 +78,8 @@ function where(f: CatalogueFilters, now: Date, omit?: Facet): SQL {
           w === "tba"
             ? isNull(lots.saleAt)
             : and(
-                gte(lots.saleAt, now),
+                // From the bidding cutoff: a lot whose bidding closed is not "selling soon".
+                gte(lots.saleAt, new Date(now.getTime() + BIDDING_CUTOFF_MINUTES * 60_000)),
                 lte(lots.saleAt, new Date(now.getTime() + (w === "24h" ? 1 : 7) * day)),
               ),
         ),
@@ -319,7 +323,7 @@ export async function vinHistory(
     .from(lotSales)
     .innerJoin(lots, eq(lots.id, lotSales.lotId))
     .innerJoin(vehicles, eq(vehicles.id, lots.vehicleId))
-    .where(and(eq(lots.vehicleId, vehicleId), ne(lots.id, excludeLotId)))
+    .where(and(eq(lots.vehicleId, vehicleId), ne(lots.id, excludeLotId), isNull(lots.hiddenAt)))
     .orderBy(desc(lotSales.saleAt))
     .limit(10);
 }

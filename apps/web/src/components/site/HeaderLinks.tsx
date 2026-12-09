@@ -16,8 +16,8 @@ export function NavLinks({
   const path = usePathname();
   const section = path.split("/")[2] ?? "";
   return (
-    <nav className="ll-header__nav" aria-label={label}>
-      <div className="ll-wrap">
+    <nav className="bas-header__nav" aria-label={label}>
+      <div className="bas-wrap">
         {links.map((link) => (
           <Link
             key={link.href}
@@ -56,7 +56,7 @@ export function LanguageLink({
       hrefLang={other}
       lang={other}
       aria-label={label}
-      className="px-2 font-semibold text-white no-underline"
+      className="px-2 font-semibold text-on-brand no-underline"
     >
       {short}
     </Link>

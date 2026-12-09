@@ -1,5 +1,5 @@
 {
-  "id": "3c4ad84a-3256-4470-b737-5109b91a5245",
+  "id": "7b109d88-3dbd-42e8-ac14-fbaaa17a7477",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -2643,6 +2643,28 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "lots_open_sale_idx": {
+          "name": "lots_open_sale_idx",
+          "columns": [
+            {
+              "expression": "sale_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"lots\".\"hidden_at\" is null and \"lots\".\"status\" in ('upcoming', 'live')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -4653,6 +4675,38 @@
           "isUnique": false,
           "concurrently": false,
           "method": "btree",
+          "with": {}
+        },
+        "vehicles_make_trgm_idx": {
+          "name": "vehicles_make_trgm_idx",
+          "columns": [
+            {
+              "expression": "make",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last",
+              "opclass": "gin_trgm_ops"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
+          "with": {}
+        },
+        "vehicles_model_trgm_idx": {
+          "name": "vehicles_model_trgm_idx",
+          "columns": [
+            {
+              "expression": "model",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last",
+              "opclass": "gin_trgm_ops"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
           "with": {}
         }
       },

@@ -11,10 +11,10 @@ export default function NotFound() {
   const locale = isLocale(segment) ? segment : "lt";
   const t = messages[locale].notFound;
   return (
-    <main className="ll-wrap flex flex-col items-start gap-4 py-16">
-      <h1 className="m-0 font-display text-[30px] font-bold leading-9">{t.title}</h1>
+    <main className="bas-wrap flex flex-col items-start gap-4 py-16">
+      <h1 className="m-0 text-heading-l">{t.title}</h1>
       <p className="m-0 text-ink-muted">{t.text}</p>
-      <Link className="ll-btn ll-btn--primary" href={`/${locale}/search` as Route}>
+      <Link className="bas-btn bas-btn--primary" href={`/${locale}/search` as Route}>
         {t.back}
       </Link>
     </main>

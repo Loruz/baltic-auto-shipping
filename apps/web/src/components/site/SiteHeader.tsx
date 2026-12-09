@@ -36,10 +36,10 @@ export function SiteHeader({
   const h = t.header;
   return (
     <header>
-      <div className="ll-header__top">
-        <div className="ll-wrap">
-          <div className="ll-brandline">
-            <Link className="ll-logo" href={`/${locale}`}>
+      <div className="bas-header__top">
+        <div className="bas-wrap">
+          <div className="bas-brandline">
+            <Link className="bas-logo" href={`/${locale}`}>
               <Image
                 src="/brand/baltic-logo.svg"
                 alt={t.site.name}
@@ -48,8 +48,8 @@ export function SiteHeader({
                 priority
               />
             </Link>
-            <span className="ll-brandline__divider hidden sm:block" aria-hidden="true" />
-            <span className="ll-partner hidden sm:inline-flex">
+            <span className="bas-brandline__divider hidden sm:block" aria-hidden="true" />
+            <span className="bas-partner hidden sm:inline-flex">
               <Image
                 src="/brand/iaa-market-alliance.webp"
                 alt={h.partnerAlt}
@@ -58,8 +58,8 @@ export function SiteHeader({
               />
             </span>
           </div>
-          <form className="ll-header__search" role="search" action={`/${locale}/search`}>
-            <label htmlFor="header-search" className="ll-sr-only">
+          <form className="bas-header__search" role="search" action={`/${locale}/search`}>
+            <label htmlFor="header-search" className="bas-sr-only">
               {h.searchLabel}
             </label>
             <input
@@ -70,18 +70,18 @@ export function SiteHeader({
               placeholder={h.searchPlaceholder}
               autoComplete="off"
             />
-            <button className="ll-iconbtn" type="submit" aria-label={h.searchButton}>
-              <Search className="ll-icon" aria-hidden="true" />
+            <button className="bas-iconbtn" type="submit" aria-label={h.searchButton}>
+              <Search className="bas-icon" aria-hidden="true" />
             </button>
           </form>
-          <div className="ll-header__actions">
+          <div className="bas-header__actions">
             {account ? (
-              <Link className="ll-userchip" href={`/${locale}/account`}>
-                <span className="ll-userchip__avatar">{initials(account.name)}</span>
+              <Link className="bas-userchip" href={`/${locale}/account`}>
+                <span className="bas-userchip__avatar">{initials(account.name)}</span>
                 <span>
-                  <span className="ll-userchip__name block">{account.name}</span>
+                  <span className="bas-userchip__name block">{account.name}</span>
                   {account.availableUsdCents !== null && (
-                    <span className="ll-userchip__power">
+                    <span className="bas-userchip__power">
                       {fill(h.buyingPower, {
                         amount: formatMoney(account.availableUsdCents, "USD", locale),
                       })}
@@ -92,12 +92,12 @@ export function SiteHeader({
             ) : (
               <>
                 <Link
-                  className="ll-btn ll-btn--outline-light ll-btn--sm"
+                  className="bas-btn bas-btn--outline-light bas-btn--sm"
                   href={`/${locale}/sign-in`}
                 >
                   {h.signIn}
                 </Link>
-                <Link className="ll-btn ll-btn--light ll-btn--sm" href={`/${locale}/sign-up`}>
+                <Link className="bas-btn bas-btn--light bas-btn--sm" href={`/${locale}/sign-up`}>
                   {h.createAccount}
                 </Link>
               </>

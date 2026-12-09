@@ -335,7 +335,7 @@ table deposit_refund_requests {
 
   indexes {
     deposit_id [name: 'deposit_refund_requests_pending_idx']
-
+    
   }
 }
 
@@ -503,6 +503,7 @@ table lots {
     vehicle_id [name: 'lots_vehicle_idx']
     (status, sale_at) [name: 'lots_status_sale_idx']
     synced_at [name: 'lots_synced_idx']
+    (sale_at, id) [name: 'lots_open_sale_idx']
   }
 }
 
@@ -762,6 +763,8 @@ table vehicles {
   indexes {
     vin [name: 'vehicles_vin_uq', unique]
     (make, model, year) [name: 'vehicles_make_model_idx']
+    make [name: 'vehicles_make_trgm_idx']
+    model [name: 'vehicles_model_trgm_idx']
   }
 }
 
