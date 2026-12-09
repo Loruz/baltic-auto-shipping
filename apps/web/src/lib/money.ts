@@ -2,6 +2,11 @@ import type { Locale } from "@bas/i18n";
 
 const LOCALE_TAGS: Record<Locale, string> = { lt: "lt-LT", en: "en-GB" };
 
+/** A plain count or reading in the reader's format: "84 432" / "84,432". */
+export function formatNumber(n: number, locale: Locale): string {
+  return n.toLocaleString(LOCALE_TAGS[locale]);
+}
+
 /** Integer cents → "1 350 €" / "€1,350". Cents are shown only when the amount has them. */
 export function formatMoney(cents: number, currency: "EUR" | "USD", locale: Locale): string {
   const whole = cents % 100 === 0;

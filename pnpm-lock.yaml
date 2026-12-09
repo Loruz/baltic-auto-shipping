@@ -422,7 +422,13 @@ importers:
       '@bas/db':
         specifier: workspace:*
         version: link:../db
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(kysely@0.29.9)(postgres@3.4.9)
     devDependencies:
+      '@bas/auctions':
+        specifier: workspace:*
+        version: link:../auctions
       '@bas/config':
         specifier: workspace:*
         version: link:../config

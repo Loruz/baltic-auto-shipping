@@ -1,6 +1,6 @@
 {
-  "id": "986cb88f-b16e-4f6e-8e91-de0d53caf21b",
-  "prevId": "3c4ad84a-3256-4470-b737-5109b91a5245",
+  "id": "89c915f4-ab23-43bd-a5ac-b2d098f8e94a",
+  "prevId": "7b109d88-3dbd-42e8-ac14-fbaaa17a7477",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1340,38 +1340,38 @@
             }
           ],
           "isUnique": false,
-          "where": "\"deposit_refund_requests\".\"completed_at\" is null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"deposit_refund_requests\".\"completed_at\" is null",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "deposit_refund_requests_deposit_id_deposits_id_fk": {
           "name": "deposit_refund_requests_deposit_id_deposits_id_fk",
           "tableFrom": "deposit_refund_requests",
-          "tableTo": "deposits",
           "columnsFrom": [
             "deposit_id"
           ],
+          "tableTo": "deposits",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "deposit_refund_requests_created_by_user_id_fk": {
           "name": "deposit_refund_requests_created_by_user_id_fk",
           "tableFrom": "deposit_refund_requests",
-          "tableTo": "user",
           "columnsFrom": [
             "created_by"
           ],
+          "tableTo": "user",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -2643,6 +2643,28 @@
           "with": {},
           "method": "btree",
           "concurrently": false
+        },
+        "lots_open_sale_idx": {
+          "name": "lots_open_sale_idx",
+          "columns": [
+            {
+              "expression": "sale_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "\"lots\".\"hidden_at\" is null and \"lots\".\"status\" in ('upcoming', 'live')",
+          "concurrently": false
         }
       },
       "foreignKeys": {
@@ -3897,10 +3919,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"stripe_events\".\"processed_at\" is null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"stripe_events\".\"processed_at\" is null",
+          "concurrently": false
         }
       },
       "foreignKeys": {},
@@ -4653,6 +4675,38 @@
           "isUnique": false,
           "with": {},
           "method": "btree",
+          "concurrently": false
+        },
+        "vehicles_make_trgm_idx": {
+          "name": "vehicles_make_trgm_idx",
+          "columns": [
+            {
+              "expression": "make",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last",
+              "opclass": "gin_trgm_ops"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "gin",
+          "concurrently": false
+        },
+        "vehicles_model_trgm_idx": {
+          "name": "vehicles_model_trgm_idx",
+          "columns": [
+            {
+              "expression": "model",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last",
+              "opclass": "gin_trgm_ops"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "gin",
           "concurrently": false
         }
       },

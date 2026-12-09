@@ -3,6 +3,8 @@
 @import "shadcn/tailwind.css";
 /* Design-system variables (--ds-*) and type utilities, generated from design-tokens.json. */
 @import "../styles/tokens.css";
+/* Design-system component classes (.bas-*), as drawn in the screen designs. */
+@import "../styles/design-system.css";
 
 @custom-variant dark (&:is(.dark *));
 

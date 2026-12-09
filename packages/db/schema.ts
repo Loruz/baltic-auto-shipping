@@ -366,6 +366,10 @@ export const vehicles = pgTable(
       .on(t.vin)
       .where(sql`${t.vin} is not null`),
     index("vehicles_make_model_idx").on(t.make, t.model, t.year),
+    // Catalogue search (M4): make and model words typed into the header search. pg_trgm is
+    // created by migrate.ts before the migrations run.
+    index("vehicles_make_trgm_idx").using("gin", t.make.op("gin_trgm_ops")),
+    index("vehicles_model_trgm_idx").using("gin", t.model.op("gin_trgm_ops")),
   ],
 );
 
@@ -426,6 +430,10 @@ export const lots = pgTable(
     index("lots_vehicle_idx").on(t.vehicleId),
     index("lots_status_sale_idx").on(t.status, t.saleAt),
     index("lots_synced_idx").on(t.syncedAt),
+    // Open catalogue by sale time (the default sort of /search).
+    index("lots_open_sale_idx")
+      .on(t.saleAt, t.id)
+      .where(sql`${t.hiddenAt} is null and ${t.status} in ('upcoming', 'live')`),
   ],
 );
 
