@@ -91,6 +91,10 @@ export class ApibaraProvider implements LotDataProvider {
     this.changesLimit = changesLimit;
   }
 
+  get quota() {
+    return this.client.quota;
+  }
+
   get requestsUsed() {
     return this.client.requestsUsed;
   }
@@ -133,7 +137,8 @@ export class ApibaraProvider implements LotDataProvider {
           removed.delete(key);
           refetch.delete(key);
         } else if (!lots.has(key)) {
-          if (event.event === "lot.removed") removed.set(key, ref);
+          // A record we refused (e.g. a Canadian yard) is out of scope: hide any saved copy, don't refetch it.
+          if (event.event === "lot.removed" || event.record) removed.set(key, ref);
           else refetch.set(key, ref);
         }
       }

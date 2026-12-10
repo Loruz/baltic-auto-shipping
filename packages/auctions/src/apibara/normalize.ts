@@ -13,6 +13,7 @@ import type {
   SaleOutcome,
   VehicleType,
 } from "../types.ts";
+import { US_STATES } from "../us-states.ts";
 
 /* The parts of the record we read. Everything is optional: the provider adds and drops fields. */
 interface Rec {
@@ -169,7 +170,10 @@ function imagesOf(media: Rec["media"]): string[] {
   return items.length > 0 ? items : (media?.thumbs ?? []).filter((u) => u.startsWith("https://"));
 }
 
-/** Null when the record is not a usable lot (no platform or lot number). */
+/**
+ * Null when the record is not a usable lot: no platform or lot number, or a yard outside the US
+ * (Copart's feed also carries its Canadian yards, and the broker has US auction accounts only).
+ */
 export function normalizeVehicle(record: unknown): ProviderLot | null {
   const r = record as Rec;
   if ((r.platform !== "copart" && r.platform !== "iaai") || !r.lot_number) return null;
@@ -178,6 +182,8 @@ export function normalizeVehicle(record: unknown): ProviderLot | null {
   const p = r.pricing ?? {};
   const doc = r.sale_document;
   const outcome = saleOutcomeOf(a.outcome_status);
+  const yard = yardOf(r);
+  if (yard?.state && !Object.hasOwn(US_STATES, yard.state)) return null;
 
   let sale: ProviderSale | null = null;
   const finished = a.state === "finished" && a.phase !== "removed";
@@ -221,7 +227,7 @@ export function normalizeVehicle(record: unknown): ProviderLot | null {
       transmission: text(r.vehicle_specs?.transmission),
       color: text(r.vehicle_specs?.exterior_color),
     },
-    yard: yardOf(r),
+    yard,
     status,
     saleAt,
     // Missing readings come back as 0 (Copart) or 1 (IAAI).

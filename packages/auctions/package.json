@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./us-states": "./src/us-states.ts"
   },
   "scripts": {
     "lint": "eslint .",

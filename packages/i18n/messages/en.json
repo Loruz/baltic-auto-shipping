@@ -130,7 +130,8 @@
     "navSearch": "Search cars",
     "navHowItWorks": "How it works",
     "navPlans": "Plans",
-    "navAccount": "Account"
+    "navAccount": "Account",
+    "navCalculator": "Landed cost"
   },
   "footer": {
     "about": "Salvage and used cars from the US for buyers in Lithuania and the EU, delivered where you need them.",
@@ -139,7 +140,8 @@
     "searchCars": "Search cars",
     "plans": "Plans and deposits",
     "howItWorks": "How it works",
-    "legal": "© Baltic Auto Shipping, Inc. Copart and IAAI are trademarks of their owners. Lot data and photos come from the auctions through a third-party data provider."
+    "legal": "© Baltic Auto Shipping, Inc. Copart and IAAI are trademarks of their owners. Lot data and photos come from the auctions through a third-party data provider.",
+    "calculator": "Landed cost calculator"
   },
   "catalogue": {
     "metaTitle": "Search cars",
@@ -262,7 +264,6 @@
     "choosePlan": "See plans",
     "available": "Available buying power",
     "bidNote": "Your bid holds that much buying power until the auction ends. You can raise or cancel it until bidding closes. If you win, pay the broker within 2 US business days.",
-    "calculatorSoon": "The landed-cost calculator (towing, shipping, duty and VAT to Klaipėda) comes next.",
     "soldBadge": "Sold",
     "notFoundTitle": "Lot not found",
     "onApproval": "On approval",
@@ -272,6 +273,62 @@
     "zoomOut": "Fit to screen",
     "closePhotos": "Close photos",
     "photosDialog": "Photos of {title}"
+  },
+  "cost": {
+    "metaTitle": "Landed cost calculator",
+    "pageTitle": "What will the car cost in Lithuania?",
+    "pageIntro": "Enter a bid and where the car is. The calculator adds the auction fees, towing to a US port, sea freight to Klaipėda, customs duty, import VAT and our fees.",
+    "title": "Landed cost calculator",
+    "atBid": "at a bid of {bid}",
+    "bid": "Your bid",
+    "auction": "Auction",
+    "state": "Yard state",
+    "vehicleType": "Vehicle type",
+    "exportPort": "Export port",
+    "cheapest": "{port}, cheapest from this yard",
+    "portOnRequest": "{port}, price on request",
+    "ev": "Electric or hybrid handling",
+    "hammer": "Hammer price (your bid)",
+    "towing": "Towing to {port}",
+    "towingNoPort": "Towing to a US port",
+    "ocean": "Sea freight to {port}",
+    "customs_duty": "Customs duty ({rate} %)",
+    "import_vat": "Import VAT ({rate} %)",
+    "feeVat": "VAT on {fee} ({rate} %)",
+    "auctionFee": "{source} {fee}",
+    "auctionFees": {
+      "buyer_fee": "buyer fee",
+      "virtual_bid_fee": "virtual bid fee",
+      "internet_bid_fee": "internet bid fee",
+      "gate_fee": "gate fee",
+      "service_fee": "service fee",
+      "environmental_fee": "environmental fee"
+    },
+    "fixedFees": {
+      "broker_fee": "Broker fee",
+      "customs_agent": "Customs agent",
+      "unloading": "Port unloading",
+      "ev_surcharge": "Electric or hybrid handling",
+      "doc_courier": "Document courier"
+    },
+    "vehicleTypes": {
+      "car": "Car",
+      "truck": "Pickup, van or large SUV",
+      "motorcycle": "Motorcycle",
+      "atv": "ATV",
+      "other": "Other"
+    },
+    "onRequest": "on request",
+    "total": "Delivered to {port}",
+    "totalOnRequest": "Price on request",
+    "onRequestHelp": "Some rates for this car are not set yet. Ask the broker for a price.",
+    "extras": "Possible extras, not in the total: {list}.",
+    "note": "USD converted at the ECB rate of {date}: $1 = {rate}. This is an estimate. The final amounts are on the auction and broker invoices.",
+    "target": "The most I'll pay delivered",
+    "maxBid": "Max bid for that",
+    "notPossible": "Even a $0 bid costs more",
+    "unavailable": "Not available while a rate is missing",
+    "noRates": "Delivered prices are being set up. Ask the broker for an estimate."
   },
   "home": {
     "eyebrow": "From Copart and IAAI to your door",

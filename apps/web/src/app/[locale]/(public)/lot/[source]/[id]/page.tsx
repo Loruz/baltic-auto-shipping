@@ -1,4 +1,5 @@
 import type { Locale, Messages } from "@bas/i18n";
+import { rateCardForLot } from "@bas/pricing";
 import {
   biddingCutoff,
   catalogueQuery,
@@ -14,6 +15,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { CopyValue, LotGallery } from "@/components/catalogue/LotGallery";
+import { LandedCost, type CarFacts } from "@/components/pricing/LandedCost";
 import {
   auctionUrl,
   damageLabel,
@@ -37,6 +39,7 @@ import { fill, resolveLocale } from "@/lib/locale";
 import { formatDate, formatMoney } from "@/lib/money";
 import { getBillingSummary } from "@/server/billing";
 import { getDb } from "@/server/db";
+import { getPricing } from "@/server/pricing";
 import { getSession } from "@/server/session";
 
 const SOURCES: AuctionSource[] = ["copart", "iaai"];
@@ -119,8 +122,8 @@ function SalesTable({ rows, locale, t }: { rows: SaleRow[]; locale: Locale; t: M
   );
 }
 
-// Lot page (screen design "Lot page + max bid"). Bidding arrives in M6 and the landed-cost
-// calculator in M5; until then the panel shows the auction state and the way to a plan.
+// Lot page (screen design "Lot page + max bid"). Bidding arrives in M6; until then the panel shows
+// the auction state and the way to a plan, and the landed-cost card works from a typed bid.
 export default async function LotPage({
   params,
   searchParams,
@@ -136,10 +139,11 @@ export default async function LotPage({
   const now = new Date();
   const { db } = getDb();
   const session = await getSession();
-  const [vinRows, similar, billing] = await Promise.all([
+  const [vinRows, similar, billing, pricing] = await Promise.all([
     vinHistory(db, lot.vehicleId, lot.id),
     similarSales(db, v, { now, excludeLotId: lot.id }),
     session ? getBillingSummary(session.user.id) : Promise.resolve(null),
+    getPricing(),
   ]);
 
   const title = vehicleTitle(v) || `${sourceName(lot.source)} ${lot.externalLotId}`;
@@ -172,6 +176,13 @@ export default async function LotPage({
     [L.bodyStyle, v.bodyStyle ? titleCase(v.bodyStyle) : null],
     [L.titleDoc, titleDoc],
   ];
+
+  const car: CarFacts = {
+    source: lot.source,
+    yardId: lot.yardId,
+    yardState: lot.yard?.state ?? null,
+    vehicleType: v.vehicleType,
+  };
 
   const stats = similar.stats;
   const pos = (cents: number) =>
@@ -418,7 +429,7 @@ export default async function LotPage({
 
           <aside
             aria-label={L.bidTitle}
-            className="flex min-w-0 max-w-[420px] flex-[3_1_320px] flex-col gap-4 lg:sticky lg:top-4"
+            className="flex min-w-0 max-w-[420px] flex-[3_1_320px] flex-col gap-4"
           >
             <section className="bas-card gap-4" style={{ boxShadow: "var(--ds-shadow-raised)" }}>
               <div className="flex items-end justify-between gap-3">
@@ -500,7 +511,24 @@ export default async function LotPage({
                 </>
               )}
             </section>
-            <p className="bas-cost__note px-1">{L.calculatorSoon}</p>
+            {open &&
+              (pricing ? (
+                <LandedCost
+                  card={rateCardForLot(pricing.card, car)}
+                  fx={pricing.fx}
+                  locale={locale}
+                  m={t.cost}
+                  car={car}
+                  // Whole dollars: the current bid, else what similar cars sold for, else $1 000.
+                  initialBidUsdCents={
+                    Math.round((lot.currentBidUsdCents || similar.stats?.avg || 100_000) / 100) *
+                    100
+                  }
+                  electric={/electric|hybrid/i.test(v.fuel ?? "")}
+                />
+              ) : (
+                <p className="bas-cost__note px-1">{t.cost.noRates}</p>
+              ))}
           </aside>
         </div>
       </main>

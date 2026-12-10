@@ -61,6 +61,14 @@ describe("normalizeVehicle", () => {
     expect(lot?.vehicle.vin).toBeNull();
   });
 
+  it("keeps US yards only", () => {
+    const record = records("02-vehicles-copart-open.json")[0] as { facility: object };
+    const inState = (state: string) =>
+      normalizeVehicle({ ...record, facility: { ...record.facility, state } });
+    expect(inState("tx")?.yard?.state).toBe("TX");
+    expect(inState("ON")).toBeNull();
+  });
+
   it("maps outcomes and documents, unknown when unsure", () => {
     expect(saleOutcomeOf("Sold on Approval")).toBe("on_approval");
     expect(saleOutcomeOf("Not Sold")).toBe("not_sold");

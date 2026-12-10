@@ -56,9 +56,23 @@ describe("ApibaraClient", () => {
     await client.get("/usage");
     await expect(client.get("/vehicles", { per_page: 999 })).rejects.toThrow(/422/);
     expect(client.requestsUsed).toBe(1);
-    expect(client.quota).toMatchObject({ used: 11, limit: 1000 });
+    expect(client.quota).toMatchObject({ used: 11, limit: 1000, periodEnd: null });
     expect(client.perPageLimit).toBe(30);
     expect(calls[0]!.href).toBe("https://apibara.tech/api/v1/vehicle-auction/usage");
+  });
+
+  it("takes the period end as a month after the period start", async () => {
+    // apibara's own period-end header is the response time, not the end of the period.
+    const { fn } = fakeFetch(() => ({
+      body: { ok: true },
+      headers: {
+        "x-subscription-period-start": "2026-11-16 12:20:09",
+        "x-subscription-period-end": "2026-12-09 12:08:19",
+      },
+    }));
+    const client = new ApibaraClient({ apiKey: "k", fetch: fn });
+    await client.get("/usage");
+    expect(client.quota?.periodEnd).toBe("2026-12-16T12:20:09.000Z");
   });
 
   it("stops before the quota reserve", async () => {
@@ -137,19 +151,29 @@ describe("ApibaraProvider.listChanges", () => {
     expect(calls.map((u) => u.searchParams.get("terminal"))).toEqual(["true"]);
   });
 
-  it("sorts events without a record into removals and lots to fetch", async () => {
+  it("sorts events without a usable record into removals and lots to fetch", async () => {
     const bare = [
       { sequence: 1, event: "lot.removed", vehicle: { platform: "copart", lot_number: 11 } },
       { sequence: 2, event: "lot.sold", vehicle: { platform: "iaai", lot_number: "22" } },
       { sequence: 3, event: "lot.sold", vehicle: { platform: "manheim", lot_number: "33" } },
+      // A Canadian yard is out of scope: removed, not fetched again.
+      {
+        sequence: 4,
+        event: "lot.updated",
+        vehicle: { platform: "copart", lot_number: 44 },
+        record: { platform: "copart", lot_number: 44, facility: { id: 1, state: "ON" } },
+      },
     ];
     const { fn } = fakeFetch((url) =>
-      url.searchParams.get("terminal") ? changes(bare, { next_cursor: 3 }) : changes([], {}),
+      url.searchParams.get("terminal") ? changes(bare, { next_cursor: 4 }) : changes([], {}),
     );
     const page = await provider(fn).listChanges(
       JSON.stringify({ v: 1, after: { terminal: 0, rescheduled: 0, created: 0 }, pending: [] }),
     );
-    expect(page.removed).toEqual([{ source: "copart", externalLotId: "11" }]);
+    expect(page.removed).toEqual([
+      { source: "copart", externalLotId: "11" },
+      { source: "copart", externalLotId: "44" },
+    ]);
     expect(page.refetch).toEqual([{ source: "iaai", externalLotId: "22" }]);
   });
 
