@@ -1,6 +1,7 @@
 import { syncChanges, syncRefresh, syncResults, type LotDataProvider } from "@bas/auctions";
 import { processStripeEvents } from "@bas/billing";
 import type { Db } from "@bas/db";
+import { fetchEcbRate } from "@bas/pricing/server";
 import type { Job } from "bullmq";
 import type { Logger } from "pino";
 import type { QueueName } from "./queues.ts";
@@ -13,6 +14,8 @@ export interface JobContext {
   lotProvider: () => LotDataProvider;
   /** SYNC_REFRESH_REQUESTS_PER_RUN: the quota each `sync.refresh` run may spend. */
   refreshRequestsPerRun: number;
+  /** Saves the provider's latest quota report where /admin can read it. */
+  saveProviderQuota: () => Promise<void>;
 }
 
 type Processor = (job: Job, ctx: JobContext) => Promise<void>;
@@ -41,6 +44,11 @@ const processors: Record<string, Processor> = {
     const run = await syncRefresh(db, lotProvider(), { maxRequests: refreshRequestsPerRun });
     if (run.slices > 0) log.info(run, "sync.refresh");
   },
+  // Plan §4.6: the landed-cost calculator converts USD with the latest ECB reference rate.
+  async "fx.fetch"(_job, { log, db }) {
+    const rate = await fetchEcbRate(db);
+    log.info(rate, "fx.fetch");
+  },
   async "sync.results"(_job, { log, db, lotProvider }) {
     const run = await syncResults(db, lotProvider());
     log.info(run, "sync.results");
@@ -52,6 +60,7 @@ export function processorFor(queue: QueueName, ctx: JobContext) {
     const processor = processors[job.name];
     if (!processor) throw new Error(`No processor for job "${job.name}" on queue "${queue}"`);
     await processor(job, ctx);
+    if (queue === "sync") await ctx.saveProviderQuota();
   };
 }
 

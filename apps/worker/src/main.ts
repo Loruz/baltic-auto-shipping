@@ -1,4 +1,10 @@
-import { createLotProvider, fixturesFirstSaleAt, type LotDataProvider } from "@bas/auctions";
+import {
+  QUOTA_REDIS_KEY,
+  createLotProvider,
+  fixturesFirstSaleAt,
+  type LotDataProvider,
+  type SavedQuota,
+} from "@bas/auctions";
 import { parseServerEnv } from "@bas/config/env";
 import { createDb } from "@bas/db";
 import { Queue, Worker } from "bullmq";
@@ -36,6 +42,9 @@ for (const schedule of SCHEDULES) {
   );
 }
 
+// A fresh database has no exchange rate until the first scheduled run; fetch one now.
+await queues.maintenance.add("fx.fetch", {});
+
 const database = createDb(env.DATABASE_URL);
 // One provider per fixtures day, so the replayed catalogue rolls forward without a restart.
 let lotProvider: { key: string; provider: LotDataProvider } | null = null;
@@ -50,12 +59,25 @@ function currentLotProvider(): LotDataProvider {
     };
   return lotProvider.provider;
 }
+/** The provider's own quota count, for the /admin "Data sync" page (none for fixtures). */
+async function saveProviderQuota() {
+  const provider = currentLotProvider();
+  if (!provider.quota) return;
+  const saved: SavedQuota = {
+    ...provider.quota,
+    provider: provider.name,
+    reportedAt: new Date().toISOString(),
+  };
+  await connection.set(QUOTA_REDIS_KEY, JSON.stringify(saved));
+}
+
 const ctx = {
   log,
   db: database.db,
   heartbeatUrl: env.BETTERSTACK_HEARTBEAT_URL,
   lotProvider: currentLotProvider,
   refreshRequestsPerRun: env.SYNC_REFRESH_REQUESTS_PER_RUN,
+  saveProviderQuota,
 };
 const workers = queueNames.map((name) => {
   const worker = new Worker(name, processorFor(name, ctx), {

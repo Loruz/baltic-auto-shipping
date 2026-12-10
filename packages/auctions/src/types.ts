@@ -112,6 +112,8 @@ export interface LotDataProvider {
   readonly name: string;
   /** Billable requests this instance has made (quota tracking, `sync_runs.requests_used`). */
   readonly requestsUsed: number;
+  /** The provider's own count of the plan's requests, from its last response; null if unknown. */
+  readonly quota?: ProviderQuota | null;
   /** One page of the filtered change streams (terminal events, reschedules, new lots). */
   listChanges(cursor: string | null): Promise<ChangesPage>;
   /** One page of a refresh slice; `cursor: null` in the result means the slice is done. */
@@ -125,3 +127,12 @@ export interface LotDataProvider {
 
 export const LOT_PROVIDERS = ["apibara", "fixtures"] as const;
 export type LotProviderName = (typeof LOT_PROVIDERS)[number];
+
+/** A paid plan's request allowance as the provider reports it (apibara's quota headers). */
+export interface ProviderQuota {
+  used: number;
+  remaining: number;
+  limit: number;
+  /** When the allowance resets (ISO time), if the provider says. */
+  periodEnd: string | null;
+}

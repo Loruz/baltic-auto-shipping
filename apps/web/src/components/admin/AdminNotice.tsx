@@ -13,6 +13,9 @@ const ERRORS: Record<string, string> = {
     "Check the plan: it needs a name, and the deposit, buying power and bids must be above 0.",
   CUSTOMER_NOT_FOUND: "No customer has this email address.",
   PLAN_NOT_AVAILABLE: "This plan does not exist.",
+  RATE_CARD_NOT_FOUND: "This rate card does not exist.",
+  NOT_A_DRAFT: "Only drafts can be changed. Make a new draft from this card instead.",
+  NAME_REQUIRED: "Give the rate card a name.",
 };
 
 const DONE: Record<string, string> = {
@@ -22,6 +25,8 @@ const DONE: Record<string, string> = {
   dispute_open: "Test dispute opened. Buying power was revoked.",
   dispute_won: "Test dispute closed as won. Buying power was restored.",
   dispute_lost: "Test dispute closed as lost.",
+  published: "Rate card published. Customers see these prices now.",
+  renamed: "Name and notes saved.",
 };
 
 export function AdminNotice({ error, done }: { error?: unknown; done?: unknown }) {

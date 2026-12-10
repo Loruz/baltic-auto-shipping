@@ -372,7 +372,8 @@ export interface RefreshOptions {
 }
 
 /** Written when the change feed missed events; slices refreshed before it count as stale. */
-const REFRESH_RESET = "refresh:reset";
+/** A `sync_runs` marker row (no requests): every refresh slice is overdue from this run on. */
+export const REFRESH_RESET = "refresh:reset";
 const sliceFeed = (s: LotSlice) => `refresh:${s.source}:${"undated" in s ? "undated" : s.saleDay}`;
 
 /**
