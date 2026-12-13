@@ -130,7 +130,8 @@
     "navSearch": "Ieškoti automobilių",
     "navHowItWorks": "Kaip tai veikia",
     "navPlans": "Planai",
-    "navAccount": "Paskyra"
+    "navAccount": "Paskyra",
+    "navCalculator": "Galutinė kaina"
   },
   "footer": {
     "about": "Apgadinti ir naudoti automobiliai iš JAV pirkėjams Lietuvoje ir ES, pristatome ten, kur jums reikia.",
@@ -139,7 +140,8 @@
     "searchCars": "Ieškoti automobilių",
     "plans": "Planai ir užstatai",
     "howItWorks": "Kaip tai veikia",
-    "legal": "© Baltic Auto Shipping, Inc. Copart ir IAAI yra jų savininkų prekių ženklai. Lotų duomenys ir nuotraukos gaunami iš aukcionų per trečiosios šalies duomenų teikėją."
+    "legal": "© Baltic Auto Shipping, Inc. Copart ir IAAI yra jų savininkų prekių ženklai. Lotų duomenys ir nuotraukos gaunami iš aukcionų per trečiosios šalies duomenų teikėją.",
+    "calculator": "Galutinės kainos skaičiuoklė"
   },
   "catalogue": {
     "metaTitle": "Ieškoti automobilių",
@@ -262,7 +264,6 @@
     "choosePlan": "Peržiūrėti planus",
     "available": "Turima pirkimo galia",
     "bidNote": "Jūsų statymas rezervuoja tiek pirkimo galios iki aukciono pabaigos. Statymą galite padidinti ar atšaukti, kol baigsis statymų laikas. Laimėję sumokėkite brokeriui per 2 JAV darbo dienas.",
-    "calculatorSoon": "Galutinės kainos skaičiuoklė (tempimas, gabenimas, muitas ir PVM iki Klaipėdos) atsiras netrukus.",
     "soldBadge": "Parduota",
     "notFoundTitle": "Lotas nerastas",
     "onApproval": "Laukia pardavėjo patvirtinimo",
@@ -272,6 +273,62 @@
     "zoomOut": "Rodyti visą",
     "closePhotos": "Uždaryti nuotraukas",
     "photosDialog": "{title} nuotraukos"
+  },
+  "cost": {
+    "metaTitle": "Galutinės kainos skaičiuoklė",
+    "pageTitle": "Kiek automobilis kainuos Lietuvoje?",
+    "pageIntro": "Įveskite statymą ir kur yra automobilis. Skaičiuoklė pridės aukciono mokesčius, tempimą iki JAV uosto, jūrų pervežimą į Klaipėdą, muitą, importo PVM ir mūsų mokesčius.",
+    "title": "Galutinės kainos skaičiuoklė",
+    "atBid": "kai statymas {bid}",
+    "bid": "Jūsų statymas",
+    "auction": "Aukcionas",
+    "state": "Aikštelės valstija",
+    "vehicleType": "Transporto priemonės tipas",
+    "exportPort": "Eksporto uostas",
+    "cheapest": "{port}, pigiausia iš šios aikštelės",
+    "portOnRequest": "{port}, kaina pagal užklausą",
+    "ev": "Elektromobilio ar hibrido tvarkymas",
+    "hammer": "Plaktuko kaina (jūsų statymas)",
+    "towing": "Tempimas iki {port}",
+    "towingNoPort": "Tempimas iki JAV uosto",
+    "ocean": "Jūrų pervežimas į {port}",
+    "customs_duty": "Muitas ({rate} %)",
+    "import_vat": "Importo PVM ({rate} %)",
+    "feeVat": "PVM nuo: {fee} ({rate} %)",
+    "auctionFee": "{source} {fee}",
+    "auctionFees": {
+      "buyer_fee": "pirkėjo mokestis",
+      "virtual_bid_fee": "virtualaus statymo mokestis",
+      "internet_bid_fee": "internetinio statymo mokestis",
+      "gate_fee": "išvežimo mokestis",
+      "service_fee": "paslaugų mokestis",
+      "environmental_fee": "aplinkosaugos mokestis"
+    },
+    "fixedFees": {
+      "broker_fee": "Brokerio mokestis",
+      "customs_agent": "Muitinės agentas",
+      "unloading": "Iškrovimas uoste",
+      "ev_surcharge": "Elektromobilio ar hibrido tvarkymas",
+      "doc_courier": "Dokumentų kurjeris"
+    },
+    "vehicleTypes": {
+      "car": "Automobilis",
+      "truck": "Pikapas, furgonas ar didelis visureigis",
+      "motorcycle": "Motociklas",
+      "atv": "Keturratis",
+      "other": "Kita"
+    },
+    "onRequest": "pagal užklausą",
+    "total": "Su pristatymu į {port}",
+    "totalOnRequest": "Kaina pagal užklausą",
+    "onRequestHelp": "Kai kurie šio automobilio įkainiai dar nenustatyti. Kainos teiraukitės brokerio.",
+    "extras": "Galimos papildomos išlaidos, neįtrauktos į sumą: {list}.",
+    "note": "USD perskaičiuota pagal {date} ECB kursą: 1 $ = {rate}. Tai įvertis. Galutinės sumos nurodomos aukciono ir brokerio sąskaitose.",
+    "target": "Daugiausia mokėsiu su pristatymu",
+    "maxBid": "Tam reikalingas maks. statymas",
+    "notPossible": "Net 0 $ statymas kainuotų daugiau",
+    "unavailable": "Negalima, kol trūksta įkainio",
+    "noRates": "Kainos su pristatymu dar ruošiamos. Įverčio teiraukitės brokerio."
   },
   "home": {
     "eyebrow": "Iš Copart ir IAAI iki jūsų durų",

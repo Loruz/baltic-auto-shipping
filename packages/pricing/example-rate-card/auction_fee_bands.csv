@@ -1,0 +1,49 @@
+source,fee_code,price_from_usd,price_to_usd,flat_usd,percent,notes
+copart,buyer_fee,0.00,100.00,25.00,,EXAMPLE - replace with the broker's schedule
+copart,buyer_fee,100.00,500.00,120.00,,EXAMPLE - replace with the broker's schedule
+copart,buyer_fee,500.00,1000.00,225.00,,EXAMPLE - replace with the broker's schedule
+copart,buyer_fee,1000.00,1500.00,325.00,,EXAMPLE - replace with the broker's schedule
+copart,buyer_fee,1500.00,2000.00,400.00,,EXAMPLE - replace with the broker's schedule
+copart,buyer_fee,2000.00,3000.00,475.00,,EXAMPLE - replace with the broker's schedule
+copart,buyer_fee,3000.00,4000.00,575.00,,EXAMPLE - replace with the broker's schedule
+copart,buyer_fee,4000.00,5000.00,650.00,,EXAMPLE - replace with the broker's schedule
+copart,buyer_fee,5000.00,6000.00,700.00,,EXAMPLE - replace with the broker's schedule
+copart,buyer_fee,6000.00,8000.00,800.00,,EXAMPLE - replace with the broker's schedule
+copart,buyer_fee,8000.00,10000.00,900.00,,EXAMPLE - replace with the broker's schedule
+copart,buyer_fee,10000.00,15000.00,1000.00,,EXAMPLE - replace with the broker's schedule
+copart,buyer_fee,15000.00,,,7.5,EXAMPLE - replace with the broker's schedule
+copart,virtual_bid_fee,0.00,100.00,0.00,,EXAMPLE - replace with the broker's schedule
+copart,virtual_bid_fee,100.00,500.00,49.00,,EXAMPLE - replace with the broker's schedule
+copart,virtual_bid_fee,500.00,1000.00,59.00,,EXAMPLE - replace with the broker's schedule
+copart,virtual_bid_fee,1000.00,1500.00,79.00,,EXAMPLE - replace with the broker's schedule
+copart,virtual_bid_fee,1500.00,2000.00,89.00,,EXAMPLE - replace with the broker's schedule
+copart,virtual_bid_fee,2000.00,4000.00,99.00,,EXAMPLE - replace with the broker's schedule
+copart,virtual_bid_fee,4000.00,6000.00,109.00,,EXAMPLE - replace with the broker's schedule
+copart,virtual_bid_fee,6000.00,8000.00,139.00,,EXAMPLE - replace with the broker's schedule
+copart,virtual_bid_fee,8000.00,,149.00,,EXAMPLE - replace with the broker's schedule
+copart,gate_fee,0.00,,79.00,,EXAMPLE
+copart,environmental_fee,0.00,,15.00,,EXAMPLE
+iaai,buyer_fee,0.00,100.00,25.00,,EXAMPLE - replace with the broker's schedule
+iaai,buyer_fee,100.00,500.00,110.00,,EXAMPLE - replace with the broker's schedule
+iaai,buyer_fee,500.00,1000.00,215.00,,EXAMPLE - replace with the broker's schedule
+iaai,buyer_fee,1000.00,1500.00,310.00,,EXAMPLE - replace with the broker's schedule
+iaai,buyer_fee,1500.00,2000.00,390.00,,EXAMPLE - replace with the broker's schedule
+iaai,buyer_fee,2000.00,3000.00,460.00,,EXAMPLE - replace with the broker's schedule
+iaai,buyer_fee,3000.00,4000.00,560.00,,EXAMPLE - replace with the broker's schedule
+iaai,buyer_fee,4000.00,5000.00,630.00,,EXAMPLE - replace with the broker's schedule
+iaai,buyer_fee,5000.00,6000.00,690.00,,EXAMPLE - replace with the broker's schedule
+iaai,buyer_fee,6000.00,8000.00,780.00,,EXAMPLE - replace with the broker's schedule
+iaai,buyer_fee,8000.00,10000.00,880.00,,EXAMPLE - replace with the broker's schedule
+iaai,buyer_fee,10000.00,15000.00,975.00,,EXAMPLE - replace with the broker's schedule
+iaai,buyer_fee,15000.00,,,7,EXAMPLE - replace with the broker's schedule
+iaai,internet_bid_fee,0.00,100.00,0.00,,EXAMPLE - replace with the broker's schedule
+iaai,internet_bid_fee,100.00,500.00,50.00,,EXAMPLE - replace with the broker's schedule
+iaai,internet_bid_fee,500.00,1000.00,65.00,,EXAMPLE - replace with the broker's schedule
+iaai,internet_bid_fee,1000.00,1500.00,85.00,,EXAMPLE - replace with the broker's schedule
+iaai,internet_bid_fee,1500.00,2000.00,95.00,,EXAMPLE - replace with the broker's schedule
+iaai,internet_bid_fee,2000.00,4000.00,110.00,,EXAMPLE - replace with the broker's schedule
+iaai,internet_bid_fee,4000.00,6000.00,125.00,,EXAMPLE - replace with the broker's schedule
+iaai,internet_bid_fee,6000.00,8000.00,145.00,,EXAMPLE - replace with the broker's schedule
+iaai,internet_bid_fee,8000.00,,160.00,,EXAMPLE - replace with the broker's schedule
+iaai,service_fee,0.00,,95.00,,EXAMPLE
+iaai,environmental_fee,0.00,,15.00,,EXAMPLE

@@ -13,6 +13,8 @@ export default async function ConsoleLayout({ children }: LayoutProps<"/admin">)
     links.push(
       { href: "/admin/deposits", label: "Deposits" },
       { href: "/admin/plans", label: "Plans" },
+      { href: "/admin/rates", label: "Rate cards" },
+      { href: "/admin/sync", label: "Data sync" },
     );
   }
   return (

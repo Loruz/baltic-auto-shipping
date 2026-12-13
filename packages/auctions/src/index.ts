@@ -6,6 +6,8 @@ export * from "./types.ts";
 export * from "./apibara/normalize.ts";
 export * from "./fixtures.ts";
 export * from "./sync.ts";
+export * from "./usage.ts";
+export * from "./us-states.ts";
 export * from "./provider.ts";
 export * from "./apibara/client.ts";
 export * from "./apibara/provider.ts";

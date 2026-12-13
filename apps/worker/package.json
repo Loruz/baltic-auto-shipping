@@ -21,6 +21,7 @@
     "@bas/db": "workspace:*",
     "@bas/kyc": "workspace:*",
     "@bas/notifications": "workspace:*",
+    "@bas/pricing": "workspace:*",
     "bullmq": "5.81.6",
     "ioredis": "5.11.1",
     "pino": "10.4.0"

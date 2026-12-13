@@ -9,6 +9,7 @@ import { fill } from "./locale";
 import { formatNumber } from "./money";
 
 export { photoSize } from "./photos";
+export { sourceName } from "./sources";
 
 const TZ = "Europe/Vilnius";
 
@@ -159,8 +160,6 @@ export const lotHref = (locale: Locale, source: string, externalLotId: string) =
 
 export const searchHref = (locale: Locale, query = "") =>
   `/${locale}/search${query ? `?${query}` : ""}` as Route;
-
-export const sourceName = (source: string) => (source === "iaai" ? "IAAI" : "Copart");
 
 /** The lot on the auction's own site (photos and the live auction are there). */
 export function auctionUrl(source: string, externalLotId: string): string {

@@ -22,6 +22,7 @@ export function SiteFooter({ locale, t }: { locale: Locale; t: Messages }) {
           <nav aria-label={f.buy} className="flex flex-col">
             <span className="bas-label mb-1.5">{f.buy}</span>
             <Link href={`/${locale}/search`}>{f.searchCars}</Link>
+            <Link href={`/${locale}/calculator`}>{f.calculator}</Link>
             <Link href={`/${locale}/plans`}>{f.plans}</Link>
           </nav>
           <nav aria-label={f.help} className="flex flex-col">

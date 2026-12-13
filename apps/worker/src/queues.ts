@@ -29,8 +29,9 @@ export const SCHEDULES: Schedule[] = [
   { queue: "sync", job: "sync.changes", everyMs: 15 * MIN },
   { queue: "sync", job: "sync.refresh", everyMs: 15 * MIN },
   { queue: "sync", job: "sync.results", everyMs: 15 * MIN },
+  // The ECB publishes its reference rates around 16:00 CET on working days.
+  { queue: "maintenance", job: "fx.fetch", cron: "30 16 * * 1-5", tz: "Europe/Berlin" },
   // M6: sync.soon (1 min) re-reads lots with an active bid selling within 24 h.
   // M6: { queue: "critical", job: "bids.cutoff", everyMs: 1 * MIN }, bids.overdue (15 min), outbox.send (10 s)
   // M9: { queue: "maintenance", job: "alerts.check", everyMs: 5 * MIN }
-  // M5: { queue: "maintenance", job: "fx.fetch", cron: "30 16 * * *", tz: "Europe/Vilnius" }
 ];

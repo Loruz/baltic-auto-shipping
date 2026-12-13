@@ -112,6 +112,7 @@ export function SiteHeader({
         label={h.mainNav}
         links={[
           { href: `/${locale}/search`, label: h.navSearch, section: "search" },
+          { href: `/${locale}/calculator`, label: h.navCalculator, section: "calculator" },
           { href: `/${locale}#how`, label: h.navHowItWorks, section: "how" },
           { href: `/${locale}/plans`, label: h.navPlans, section: "plans" },
         ]}

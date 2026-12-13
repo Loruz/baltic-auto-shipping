@@ -5,15 +5,12 @@
  * still billed).
  */
 
+import type { ProviderQuota } from "../types.ts";
+
 export const APIBARA_BASE_URL = "https://apibara.tech/api/v1/vehicle-auction";
 
 /** The quota headers of the last response. `used` is the count before that call (trial). */
-export interface ApibaraQuota {
-  used: number;
-  remaining: number;
-  limit: number;
-  periodEnd: string | null;
-}
+export type ApibaraQuota = ProviderQuota;
 
 export class ApibaraError extends Error {
   constructor(
@@ -37,6 +34,9 @@ export class CursorExpiredError extends ApibaraError {
     this.name = "CursorExpiredError";
   }
 }
+
+/** Requests left untouched by default, so a runaway sync can't spend the whole plan. */
+export const QUOTA_RESERVE = 200;
 
 /** Raised before a call when the remaining quota is at or below the reserve. */
 export class QuotaReserveError extends Error {
@@ -77,7 +77,7 @@ export class ApibaraClient {
     this.options = {
       apiKey: options.apiKey,
       baseUrl: (options.baseUrl || APIBARA_BASE_URL).replace(/\/$/, ""),
-      reserve: options.reserve ?? 200,
+      reserve: options.reserve ?? QUOTA_RESERVE,
       fetch: options.fetch ?? globalThis.fetch,
       timeoutMs: options.timeoutMs ?? 30_000,
       retryDelaysMs: options.retryDelaysMs ?? [1_000, 4_000],
@@ -152,11 +152,24 @@ export class ApibaraClient {
     const remaining = num("x-subscription-remaining");
     const limit = num("x-subscription-limit");
     if (used !== null && remaining !== null && limit !== null) {
-      this.quota = { used, remaining, limit, periodEnd: headers.get("x-subscription-period-end") };
+      this.quota = { used, remaining, limit, periodEnd: periodEndFrom(headers) };
     }
     const perPage = num("x-per-page-limit");
     if (perPage && perPage > 0) this.perPageLimit = perPage;
   }
+}
+
+/**
+ * When the plan's requests reset, as an ISO time. apibara's `x-subscription-period-end` holds the
+ * time of the response itself (seen in the trial and in live use), so the end is taken as one
+ * month after `x-subscription-period-start` instead. Both come as "2026-11-16 12:20:09" in UTC.
+ */
+function periodEndFrom(headers: Headers): string | null {
+  const start = headers.get("x-subscription-period-start");
+  const date = start ? new Date(`${start.trim().replace(" ", "T")}Z`) : null;
+  if (!date || Number.isNaN(date.getTime())) return null;
+  date.setUTCMonth(date.getUTCMonth() + 1);
+  return date.toISOString();
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

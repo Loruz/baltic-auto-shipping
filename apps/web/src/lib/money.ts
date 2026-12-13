@@ -7,9 +7,17 @@ export function formatNumber(n: number, locale: Locale): string {
   return n.toLocaleString(LOCALE_TAGS[locale]);
 }
 
-/** Integer cents → "1 350 €" / "€1,350". Cents are shown only when the amount has them. */
-export function formatMoney(cents: number, currency: "EUR" | "USD", locale: Locale): string {
-  const whole = cents % 100 === 0;
+/**
+ * Integer cents → "1 350 €" / "€1,350". Cents are shown only when the amount has them, unless
+ * `withCents` asks for them always (a column of amounts that should line up).
+ */
+export function formatMoney(
+  cents: number,
+  currency: "EUR" | "USD",
+  locale: Locale,
+  { withCents = false } = {},
+): string {
+  const whole = !withCents && cents % 100 === 0;
   return new Intl.NumberFormat(LOCALE_TAGS[locale], {
     style: "currency",
     currency,
@@ -45,4 +53,24 @@ export function formatDateTime(date: Date, locale: Locale): string {
     timeStyle: "short",
     timeZone: "Europe/Vilnius",
   }).format(date);
+}
+
+/**
+ * A typed whole amount (a bid in dollars, a budget in euros) → integer cents, or null. Spaces and
+ * commas are thousands separators: "12 500", "12,500". Zero is allowed.
+ */
+export function parseWholeAmount(text: string): number | null {
+  const digits = text.replace(/[\s,\u00a0\u202f€$]/g, "");
+  return /^\d{1,9}$/.test(digits) ? Number(digits) * 100 : null;
+}
+
+/** "0.921999" → "€0.9220": an exchange rate to four decimals. */
+export function formatExchangeRate(usdToEur: string, locale: Locale): string {
+  return new Intl.NumberFormat(LOCALE_TAGS[locale], {
+    style: "currency",
+    currency: "EUR",
+    currencyDisplay: "narrowSymbol",
+    minimumFractionDigits: 4,
+    maximumFractionDigits: 4,
+  }).format(Number(usdToEur));
 }

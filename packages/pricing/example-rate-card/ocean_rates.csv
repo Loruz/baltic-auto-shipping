@@ -1,0 +1,13 @@
+from_port_code,to_port_code,vehicle_type,method,price_usd,transit_days_min,transit_days_max,notes
+US-NJ,LT-KLJ,car,container,1150.00,30,45,EXAMPLE
+US-NJ,LT-KLJ,truck,container,1500.00,30,45,EXAMPLE
+US-NJ,LT-KLJ,motorcycle,container,580.00,30,45,EXAMPLE
+US-SAV,LT-KLJ,car,container,1100.00,32,48,EXAMPLE
+US-SAV,LT-KLJ,truck,container,1430.00,32,48,EXAMPLE
+US-SAV,LT-KLJ,motorcycle,container,550.00,32,48,EXAMPLE
+US-HOU,LT-KLJ,car,container,1250.00,35,50,EXAMPLE
+US-HOU,LT-KLJ,truck,container,1630.00,35,50,EXAMPLE
+US-HOU,LT-KLJ,motorcycle,container,630.00,35,50,EXAMPLE
+US-LA,LT-KLJ,car,container,1650.00,40,55,EXAMPLE
+US-LA,LT-KLJ,truck,container,2150.00,40,55,EXAMPLE
+US-LA,LT-KLJ,motorcycle,container,830.00,40,55,EXAMPLE
