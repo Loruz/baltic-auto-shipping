@@ -1,13 +1,7 @@
 import { createDb, type Db } from "@bas/db";
-import {
-  buyingPowerAccounts,
-  depositTransactions,
-  deposits,
-  plans,
-  stripeEvents,
-} from "@bas/db/schema";
+import { depositTransactions, deposits, limitAccounts, plans, stripeEvents } from "@bas/db/schema";
 import { openScratchDatabase } from "@bas/db/testing";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -17,6 +11,7 @@ import {
   startCheckout,
   storeStripeEvent,
 } from "./index.ts";
+import { createCustomer, seedEcbRate } from "./test-support.ts";
 
 const baseUrl = process.env.DATABASE_URL;
 
@@ -38,8 +33,9 @@ describe.skipIf(!baseUrl)("Stripe inbox retry fairness against Postgres", () => 
       checkoutUrl: (sessionId) => `http://localhost/dev/checkout/${sessionId}`,
       emit: (event) => storeStripeEvent(db, event),
     });
-    const [plan] = await db.select().from(plans).where(eq(plans.code, "basic"));
+    const [plan] = await db.select().from(plans).where(eq(plans.code, "standard"));
     planId = plan!.id;
+    await seedEcbRate(db);
   });
 
   afterAll(async () => close?.());
@@ -48,13 +44,7 @@ describe.skipIf(!baseUrl)("Stripe inbox retry fairness against Postgres", () => 
   });
 
   async function pendingPayment() {
-    const userId = randomUUID();
-    await db.execute(
-      sql`insert into "user"(id, name, email, email_verified) values (${userId}, 'C', ${`${userId}@demo.invalid`}, true)`,
-    );
-    await db.execute(
-      sql`update customer_profiles set kyc_approved_at = now() where user_id = ${userId}`,
-    );
+    const userId = await createCustomer(db);
     const { depositId } = await startCheckout(db, provider, {
       userId,
       planId,
@@ -72,7 +62,15 @@ describe.skipIf(!baseUrl)("Stripe inbox retry fairness against Postgres", () => 
   it("processes a later payment after a full batch of permanently failing events", async () => {
     const payment = await pendingPayment();
     for (let i = 0; i < 100; i++) {
-      await storeStripeEvent(db, fake.disputeClosed({ disputeId: `dp_missing_${i}`, won: false }));
+      // A refund for a payment we never saw fails every time.
+      await storeStripeEvent(
+        db,
+        fake.refundCreated({
+          refundId: `re_missing_${i}`,
+          paymentIntent: "pi_unknown",
+          amountEurCents: 100,
+        }),
+      );
     }
     await storeStripeEvent(db, payment.event);
 
@@ -85,8 +83,8 @@ describe.skipIf(!baseUrl)("Stripe inbox retry fairness against Postgres", () => 
     expect(second.failed).toHaveLength(99);
     const [account] = await db
       .select()
-      .from(buyingPowerAccounts)
-      .where(eq(buyingPowerAccounts.userId, payment.userId));
+      .from(limitAccounts)
+      .where(eq(limitAccounts.userId, payment.userId));
     expect(account!.grantedUsdCents).toBe(1_000_000);
   });
 
@@ -95,7 +93,7 @@ describe.skipIf(!baseUrl)("Stripe inbox retry fairness against Postgres", () => 
     const refund = fake.refundCreated({
       refundId: `re_${randomUUID()}`,
       paymentIntent: fake.paymentIntentFor(payment.depositId),
-      amountEurCents: 13_500,
+      amountEurCents: 9_690, // a tenth of the Standard deposit (€969)
     });
     await storeStripeEvent(db, refund);
     await storeStripeEvent(db, payment.event);
@@ -121,8 +119,8 @@ describe.skipIf(!baseUrl)("Stripe inbox retry fairness against Postgres", () => 
     expect(refunds).toHaveLength(1);
     const [account] = await db
       .select()
-      .from(buyingPowerAccounts)
-      .where(eq(buyingPowerAccounts.userId, payment.userId));
+      .from(limitAccounts)
+      .where(eq(limitAccounts.userId, payment.userId));
     expect(account!.grantedUsdCents).toBe(900_000);
   });
 });

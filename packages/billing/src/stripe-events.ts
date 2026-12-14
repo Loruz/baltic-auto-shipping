@@ -91,22 +91,6 @@ export function toPaymentEvent(event: Stripe.Event): PaymentEvent | null {
       };
     }
 
-    case "charge.dispute.created": {
-      const dispute = event.data.object;
-      const paymentObjectId = idOf(dispute.payment_intent);
-      if (!paymentObjectId) throw new Error(`Dispute ${dispute.id} has no payment intent`);
-      return {
-        type: "dispute.opened",
-        disputeObjectId: dispute.id,
-        paymentObjectId,
-        amountEurCents: dispute.amount,
-      };
-    }
-    case "charge.dispute.closed": {
-      const dispute = event.data.object;
-      return { type: "dispute.closed", disputeObjectId: dispute.id, won: dispute.status === "won" };
-    }
-
     case "customer_cash_balance_transaction.created": {
       const transaction = event.data.object;
       if (transaction.type !== "funded") return null;
@@ -129,7 +113,5 @@ export const STRIPE_EVENT_TYPES = [
   "checkout.session.expired",
   "refund.created",
   "refund.failed",
-  "charge.dispute.created",
-  "charge.dispute.closed",
   "customer_cash_balance_transaction.created",
 ] as const satisfies readonly Stripe.Event.Type[];

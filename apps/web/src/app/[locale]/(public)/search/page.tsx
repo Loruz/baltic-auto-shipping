@@ -45,7 +45,7 @@ export default async function SearchPage({ params, searchParams }: PageProps<"/[
   }));
 
   return (
-    <main className="mx-auto flex max-w-[1240px] flex-col gap-6 px-4 pb-16 pt-8 md:px-6">
+    <main className="mx-auto flex max-w-[1440px] flex-col gap-6 px-4 pb-16 pt-8 md:px-6">
       <div className="flex flex-col gap-1.5">
         <nav aria-label={c.breadcrumb} className="flex gap-2 text-sm text-ink-subtle">
           <Link className="bas-link font-normal" href={`/${locale}`}>

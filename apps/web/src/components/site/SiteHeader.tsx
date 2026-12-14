@@ -10,7 +10,8 @@ import { LanguageLink, NavLinks } from "./HeaderLinks";
 export interface HeaderAccount {
   name: string;
   /** Available buying power, or null without a plan. */
-  availableUsdCents: number | null;
+  /** The bidding limit; null until the first deposit is paid. */
+  limitUsdCents: number | null;
 }
 
 const initials = (name: string) =>
@@ -80,10 +81,10 @@ export function SiteHeader({
                 <span className="bas-userchip__avatar">{initials(account.name)}</span>
                 <span>
                   <span className="bas-userchip__name block">{account.name}</span>
-                  {account.availableUsdCents !== null && (
+                  {account.limitUsdCents !== null && (
                     <span className="bas-userchip__power">
-                      {fill(h.buyingPower, {
-                        amount: formatMoney(account.availableUsdCents, "USD", locale),
+                      {fill(h.limit, {
+                        amount: formatMoney(account.limitUsdCents, "USD", locale),
                       })}
                     </span>
                   )}

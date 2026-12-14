@@ -4,7 +4,10 @@ import type { paymentMethod, txOrigin } from "@bas/db/schema";
 export type PaymentMethod = (typeof paymentMethod.enumValues)[number];
 export type TxOrigin = (typeof txOrigin.enumValues)[number];
 
-/** A Stripe event reduced to what the deposit logic needs. */
+/**
+ * A Stripe event reduced to what the deposit logic needs. Disputes are not handled here: Stripe
+ * emails the broker and support acts by hand (C7).
+ */
 export type PaymentEvent =
   | {
       type: "deposit.paid";
@@ -25,13 +28,6 @@ export type PaymentEvent =
       refundRequestKey?: string;
     }
   | { type: "refund.failed"; refundObjectId: string; paymentObjectId: string }
-  | {
-      type: "dispute.opened";
-      disputeObjectId: string;
-      paymentObjectId: string;
-      amountEurCents: number;
-    }
-  | { type: "dispute.closed"; disputeObjectId: string; won: boolean }
   | { type: "transfer.funded"; customerId: string; amountEurCents: number };
 
 export interface CheckoutRequest {

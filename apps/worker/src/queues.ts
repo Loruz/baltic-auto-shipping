@@ -1,5 +1,5 @@
 /**
- * Queues and job schedules (plan §4.7). Job names are the contract between producers (web, worker)
+ * Queues and job schedules (plan §4.8). Job names are the contract between producers (web, worker)
  * and processors; add a processor in ./processors when a milestone implements a job.
  */
 export const QUEUES = {
@@ -31,7 +31,8 @@ export const SCHEDULES: Schedule[] = [
   { queue: "sync", job: "sync.results", everyMs: 15 * MIN },
   // The ECB publishes its reference rates around 16:00 CET on working days.
   { queue: "maintenance", job: "fx.fetch", cron: "30 16 * * 1-5", tz: "Europe/Berlin" },
-  // M6: sync.soon (1 min) re-reads lots with an active bid selling within 24 h.
-  // M6: { queue: "critical", job: "bids.cutoff", everyMs: 1 * MIN }, bids.overdue (15 min), outbox.send (10 s)
+  // M6: bidmanager.push (30 s, critical); sync.soon (1 min) re-reads lots customers bid on in
+  // BidManager that sell within 24 h; outbox.send (10 s).
+  // M7: bidmanager.bids and bidmanager.invoices (5 min, queue "bidmanager"); won_cars.overdue (15 min).
   // M9: { queue: "maintenance", job: "alerts.check", everyMs: 5 * MIN }
 ];

@@ -5,13 +5,18 @@ import {
   storeStripeEvent,
   type PaymentProvider,
 } from "@bas/billing";
+import { FakeVatChecker, ViesVatChecker, type VatChecker } from "@bas/customers";
 import { FakeKycProvider, type KycProvider } from "@bas/kyc";
 import { createHmac } from "node:crypto";
 import { getDb } from "./db";
 import { getEnv } from "./env";
 
 // One instance per process, kept on globalThis so dev hot reloads reuse it.
-const store = globalThis as unknown as { basPayments?: PaymentProvider; basKyc?: KycProvider };
+const store = globalThis as unknown as {
+  basPayments?: PaymentProvider;
+  basKyc?: KycProvider;
+  basVat?: VatChecker;
+};
 
 /** Keeps only the path and query of a same-site URL, so fake pages never redirect off-site. */
 export function sitePath(url: string): string {
@@ -70,6 +75,12 @@ export function getKycProvider(): KycProvider {
       `/fake/kyc/${sessionId}?${new URLSearchParams({ back: sitePath(returnUrl) })}`,
   });
   return store.basKyc;
+}
+
+/** VIES_PROVIDER (plan §4.2 step 4): the EU VAT check, or the offline stand-in. */
+export function getVatChecker(): VatChecker {
+  store.basVat ??= getEnv().VIES_PROVIDER === "vies" ? new ViesVatChecker() : new FakeVatChecker();
+  return store.basVat;
 }
 
 /** The fake pages exist only while the matching fake provider is selected. */

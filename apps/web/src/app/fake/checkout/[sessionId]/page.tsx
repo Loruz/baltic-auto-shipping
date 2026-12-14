@@ -27,11 +27,10 @@ export default async function FakeCheckoutPage({
     redirect(`/lt/sign-in?next=${encodeURIComponent(`/fake/checkout/${sessionId}`)}` as Route);
   const depositId = depositIdOfFakeSession(sessionId);
   if (depositId === null) notFound();
-  const row = await depositForCheckout(getDb().db, sessionId, session.user.id);
-  if (!row) notFound();
-  const { deposit, planName } = row;
+  const deposit = await depositForCheckout(getDb().db, sessionId, session.user.id);
+  if (!deposit) notFound();
 
-  const amount = formatMoney(deposit.amountEurCents, "EUR", "en");
+  const amount = formatMoney(deposit.amountEurCents, "EUR", "en", { withCents: true });
   const awaitingTransfer =
     deposit.status === "pending" && deposit.paymentMethod === "bank_transfer";
 
@@ -63,7 +62,8 @@ export default async function FakeCheckoutPage({
           <h1 className="text-heading-m">Baltic Auto Shipping deposit</h1>
         </CardTitle>
         <CardDescription>
-          {planName} plan{deposit.upgradesDepositId ? " (upgrade)" : ""}
+          {formatMoney(deposit.grantsLimitUsdCents, "USD", "en")} bidding limit
+          {deposit.planName ? ` (${deposit.planName})` : ""}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">

@@ -7,7 +7,8 @@
     ".": "./client.ts",
     "./schema": "./schema.ts",
     "./migrate": "./migrate.ts",
-    "./testing": "./testing.ts"
+    "./testing": "./testing.ts",
+    "./settings": "./settings.ts"
   },
   "scripts": {
     "lint": "eslint .",

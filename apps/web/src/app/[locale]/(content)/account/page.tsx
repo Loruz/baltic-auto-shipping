@@ -1,4 +1,6 @@
-import { billingSummary, type BillingSummary } from "@bas/billing";
+import type { LimitSummary } from "@bas/billing";
+import { onboardingStatus } from "@bas/customers";
+import { readSettings } from "@bas/db/settings";
 import type { Locale, Messages } from "@bas/i18n";
 import { kycSummary, type KycSummary } from "@bas/kyc";
 import { BadgeCheck } from "lucide-react";
@@ -9,37 +11,45 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { fill, resolveLocale } from "@/lib/locale";
 import { formatDate, formatMoney } from "@/lib/money";
-import { requestRefundAction, startIdCheckAction } from "@/server/billing-actions";
+import { startIdCheckAction } from "@/server/billing-actions";
+import { getLimitSummary } from "@/server/billing";
 import { getDb } from "@/server/db";
 import { fakePaymentsEnabled } from "@/server/providers";
 import { requireUser } from "@/server/session";
 
-// M8 adds bids, favourites and saved searches.
+/**
+ * Screen "Account" (plan §4.2, §4.3, §4.6): the bidding limit, deposits, and support for refunds.
+ * The BidManager account, bids and won cars join it with the BidManager integration.
+ */
 export default async function AccountPage({
   params,
   searchParams,
 }: PageProps<"/[locale]/account">) {
   const { locale, t } = await resolveLocale(params);
-  const { payment, refund } = await searchParams;
+  const { payment } = await searchParams;
   const { user } = await requireUser(locale, `/${locale}/account`);
   const { db } = getDb();
-  const [kyc, billing] = await Promise.all([kycSummary(db, user.id), billingSummary(db, user.id)]);
+  const [kyc, limit, status, contact] = await Promise.all([
+    kycSummary(db, user.id),
+    getLimitSummary(user.id),
+    onboardingStatus(db, user.id),
+    readSettings(db, ["contact.email", "contact.phone"]),
+  ]);
 
   return (
-    <section className="space-y-6">
+    <section className="flex flex-col gap-6">
       <h1 className="text-heading-l">{t.auth.accountTitle}</h1>
       {payment === "done" && (
         <Alert variant="success" className="max-w-3xl">
           <AlertDescription>{t.account.paymentReturned}</AlertDescription>
         </Alert>
       )}
-      {refund === "requested" && (
-        <Alert variant="success" className="max-w-3xl">
-          <AlertDescription>{t.account.refundRequested}</AlertDescription>
-        </Alert>
-      )}
 
-      <div className="grid max-w-5xl gap-6 lg:grid-cols-2">
+      <div className="grid gap-6 lg:grid-cols-2">
+        <LimitCard locale={locale} t={t} limit={limit} ready={status.ready} />
+        <SupportCard t={t} email={contact["contact.email"]} phone={contact["contact.phone"]} />
+        <DepositsCard locale={locale} t={t} limit={limit} />
+
         <Card className="[--card-spacing:--spacing(6)]">
           <CardHeader>
             <CardTitle>
@@ -64,13 +74,95 @@ export default async function AccountPage({
               emailVerified={user.emailVerified}
               t={t}
             />
+            <div className="border-t border-line pt-4">
+              <p className="text-label text-ink-muted">{t.account.invoiceTitle}</p>
+              <p className="mt-1">
+                {status.invoiceDetailsComplete
+                  ? invoiceLine(status.invoice)
+                  : t.account.invoiceMissing}
+              </p>
+              {!status.invoice.invoiceDetailsLockedAt && (
+                <Link
+                  href={`/${locale}/get-access?step=invoice`}
+                  className="text-body-s text-brand underline"
+                >
+                  {t.account.invoiceEdit}
+                </Link>
+              )}
+            </div>
           </CardContent>
         </Card>
 
         <KycCard locale={locale} t={t} kyc={kyc} />
-        <PlanCard locale={locale} t={t} billing={billing} />
-        <DepositsCard locale={locale} t={t} billing={billing} />
       </div>
+    </section>
+  );
+}
+
+/** "Rūta K, Savanorių pr. 1, Kaunas" or "UAB Pavyzdys, …" for the profile card. */
+function invoiceLine(p: Awaited<ReturnType<typeof onboardingStatus>>["invoice"]): string {
+  const name = p.type === "company" ? p.companyName : `${p.firstName} ${p.lastName}`;
+  return [name, p.street, p.city].filter(Boolean).join(", ");
+}
+
+function LimitCard({
+  locale,
+  t,
+  limit,
+  ready,
+}: {
+  locale: Locale;
+  t: Messages;
+  limit: LimitSummary;
+  ready: boolean;
+}) {
+  const hasLimit = limit.limitUsdCents > 0;
+  return (
+    <section className="bas-power" aria-labelledby="limit-h">
+      <div className="bas-cost__head">
+        <div>
+          <div className="bas-label" id="limit-h">
+            {t.account.limitTitle}
+          </div>
+          <div className="bas-fig bas-fig--xl">
+            {formatMoney(limit.limitUsdCents, "USD", locale)}
+          </div>
+        </div>
+        {hasLimit && (
+          <span className="bas-badge bas-badge--info bas-badge--plain">
+            {limit.activeLotsCount === null
+              ? t.account.limitNoCap
+              : fill(t.account.limitLine, { count: limit.activeLotsCount })}
+          </span>
+        )}
+      </div>
+      <p className="m-0 text-body-s text-ink-subtle">
+        {hasLimit ? t.account.limitNote : t.account.noLimit}
+      </p>
+      <Button asChild variant={hasLimit ? "outline" : "default"} className="w-fit">
+        <Link href={`/${locale}/${hasLimit || ready ? "plans" : "get-access"}`}>
+          {hasLimit ? t.account.raiseLimit : t.account.getAccess}
+        </Link>
+      </Button>
+    </section>
+  );
+}
+
+function SupportCard({ t, email, phone }: { t: Messages; email: string; phone: string }) {
+  return (
+    <section
+      className="bas-card flex flex-col gap-4 bg-surface-sunken p-6"
+      aria-labelledby="support-h"
+    >
+      <div className="bas-label" id="support-h">
+        {t.account.supportTitle}
+      </div>
+      <p className="m-0 text-body">{t.account.supportText}</p>
+      <p className="m-0 flex flex-wrap gap-x-5 gap-y-2 text-body-strong">
+        <span className="select-all">{email}</span>
+        <span className="select-all">{phone}</span>
+      </p>
+      <p className="m-0 text-body-s text-ink-subtle">{t.account.supportRefundNote}</p>
     </section>
   );
 }
@@ -100,6 +192,7 @@ function KycCard({ locale, t, kyc }: { locale: Locale; t: Messages; kyc: KycSumm
         {!kyc.approvedAt && (
           <form action={startIdCheckAction}>
             <input type="hidden" name="locale" value={locale} />
+            <input type="hidden" name="back" value="account" />
             <Button variant={status ? "outline" : "default"}>
               {status ? t.account.kycRetry : t.account.kycStart}
             </Button>
@@ -110,75 +203,10 @@ function KycCard({ locale, t, kyc }: { locale: Locale; t: Messages; kyc: KycSumm
   );
 }
 
-function PlanCard({
-  locale,
-  t,
-  billing,
-}: {
-  locale: Locale;
-  t: Messages;
-  billing: BillingSummary;
-}) {
-  const usd = (cents: number) => formatMoney(cents, "USD", locale);
-  return (
-    <Card className="[--card-spacing:--spacing(6)]">
-      <CardHeader>
-        <CardTitle>
-          <h2>{t.account.planTitle}</h2>
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {billing.plan ? (
-          <>
-            <p className="text-body-strong">
-              {fill(t.account.planLine, {
-                name: billing.plan.name,
-                bids: billing.plan.maxActiveBids,
-              })}
-            </p>
-            <div>
-              <p className="text-label text-ink-muted">{t.account.available}</p>
-              <p className="text-display-l text-brand">{usd(billing.availableUsdCents)}</p>
-            </div>
-            <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2">
-              <dt className="text-ink-muted">{t.account.granted}</dt>
-              <dd>{usd(billing.grantedUsdCents)}</dd>
-              <dt className="text-ink-muted">{t.account.reserved}</dt>
-              <dd>{usd(billing.reservedUsdCents)}</dd>
-              <dt className="text-ink-muted">{t.account.consumed}</dt>
-              <dd>{usd(billing.consumedUsdCents)}</dd>
-            </dl>
-          </>
-        ) : (
-          <p>{t.account.noPlan}</p>
-        )}
-        <Button asChild variant={billing.plan ? "outline" : "default"}>
-          <Link href={`/${locale}/plans`}>
-            {billing.plan ? t.account.upgradePlan : t.account.choosePlan}
-          </Link>
-        </Button>
-      </CardContent>
-    </Card>
-  );
-}
-
-function DepositsCard({
-  locale,
-  t,
-  billing,
-}: {
-  locale: Locale;
-  t: Messages;
-  billing: BillingSummary;
-}) {
-  if (billing.deposits.length === 0) return null;
-  const eur = (cents: number) => formatMoney(cents, "EUR", locale);
-  const awaitingTransfer = billing.deposits.find(
-    (d) => d.status === "pending" && d.paymentMethod === "bank_transfer",
-  );
-  const paid = billing.deposits.filter((d) => d.status === "succeeded");
-  const requested = paid.find((d) => d.refundRequestedAt)?.refundRequestedAt;
-  const canRequest = paid.some((d) => !d.refundRequestedAt);
+function DepositsCard({ locale, t, limit }: { locale: Locale; t: Messages; limit: LimitSummary }) {
+  if (limit.deposits.length === 0) return null;
+  const eur = (cents: number) => formatMoney(cents, "EUR", locale, { withCents: true });
+  const awaiting = limit.awaitingTransfer;
 
   return (
     <Card className="[--card-spacing:--spacing(6)] lg:col-span-2">
@@ -188,18 +216,16 @@ function DepositsCard({
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        {awaitingTransfer && (
+        {awaiting && (
           <Alert variant="info">
             <AlertDescription>
               <p>{t.account.transferWaiting}</p>
-              {fakePaymentsEnabled() && awaitingTransfer.checkoutSessionId && (
+              {fakePaymentsEnabled() && awaiting.checkoutSessionId && (
                 <a
-                  href={`/fake/checkout/${awaitingTransfer.checkoutSessionId}?${new URLSearchParams(
-                    {
-                      success: `/${locale}/account?payment=done`,
-                      cancel: `/${locale}/account`,
-                    },
-                  )}`}
+                  href={`/fake/checkout/${awaiting.checkoutSessionId}?${new URLSearchParams({
+                    success: `/${locale}/account?payment=done`,
+                    cancel: `/${locale}/account`,
+                  })}`}
                 >
                   {t.account.transferDetails}
                 </a>
@@ -208,11 +234,11 @@ function DepositsCard({
           </Alert>
         )}
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-body">
+          <table className="w-full text-left text-body tabular-nums">
             <thead className="text-label text-ink-muted">
               <tr className="border-b border-line">
                 <th className="py-2 pr-4 font-normal">{t.account.colDate}</th>
-                <th className="py-2 pr-4 font-normal">{t.account.colPlan}</th>
+                <th className="py-2 pr-4 text-right font-normal">{t.account.colLimit}</th>
                 <th className="py-2 pr-4 text-right font-normal">{t.account.colAmount}</th>
                 <th className="py-2 pr-4 font-normal">{t.account.colMethod}</th>
                 <th className="py-2 pr-4 font-normal">{t.account.colStatus}</th>
@@ -220,22 +246,22 @@ function DepositsCard({
               </tr>
             </thead>
             <tbody>
-              {billing.deposits.map((d) => (
+              {limit.deposits.map((d) => (
                 <tr key={d.id} className="border-b border-line last:border-0">
                   <td className="py-2 pr-4 whitespace-nowrap">
                     {formatDate(d.succeededAt ?? d.createdAt, locale)}
                   </td>
-                  <td className="py-2 pr-4">
-                    {d.planName}
-                    {d.isUpgrade && (
-                      <span className="text-body-s text-ink-muted"> ({t.account.upgradeMark})</span>
+                  <td className="py-2 pr-4 text-right whitespace-nowrap">
+                    {formatMoney(d.grantsLimitUsdCents, "USD", locale)}
+                    {d.planName && (
+                      <span className="text-body-s text-ink-muted"> · {d.planName}</span>
                     )}
                   </td>
                   <td className="py-2 pr-4 text-right whitespace-nowrap">
                     {eur(d.amountEurCents)}
                   </td>
                   <td className="py-2 pr-4">
-                    {/* Transfers are always marked; a paid deposit without a method was a card. */}
+                    {/* Transfers and manual payments are always marked; a paid deposit without a method was a card. */}
                     {d.paymentMethod
                       ? t.account.method[d.paymentMethod]
                       : d.status === "succeeded" || d.status === "closed"
@@ -251,18 +277,6 @@ function DepositsCard({
             </tbody>
           </table>
         </div>
-        {requested && (
-          <p className="text-body-s text-ink-muted">
-            {fill(t.account.refundPending, { date: formatDate(requested, locale) })}
-          </p>
-        )}
-        {canRequest && (
-          <form action={requestRefundAction} className="space-y-2">
-            <input type="hidden" name="locale" value={locale} />
-            <p className="text-body-s text-ink-muted">{t.account.refundHint}</p>
-            <Button variant="outline">{t.account.refundRequest}</Button>
-          </form>
-        )}
       </CardContent>
     </Card>
   );

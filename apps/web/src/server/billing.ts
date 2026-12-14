@@ -1,7 +1,7 @@
 import "server-only";
-import { billingSummary } from "@bas/billing";
+import { limitSummary } from "@bas/billing";
 import { cache } from "react";
 import { getDb } from "./db";
 
-/** The customer's billing summary, read once per request (the header and the lot page share it). */
-export const getBillingSummary = cache((userId: string) => billingSummary(getDb().db, userId));
+/** The customer's limit and deposits, read once per request (the header and the pages share it). */
+export const getLimitSummary = cache((userId: string) => limitSummary(getDb().db, userId));

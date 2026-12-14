@@ -1,6 +1,6 @@
 {
-  "id": "1c814977-e2bf-45ea-8f90-54fcffaed102",
-  "prevId": "89c915f4-ab23-43bd-a5ac-b2d098f8e94a",
+  "id": "f1001e55-4425-43ac-99fb-80b5cbf7b940",
+  "prevId": "5bbf936c-ef7b-490a-8814-51118aa01b70",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -389,737 +389,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.bid_events": {
-      "name": "bid_events",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "bigint",
-          "primaryKey": true,
-          "notNull": true,
-          "identity": {
-            "name": "bid_events_id_seq",
-            "increment": "1",
-            "minValue": "1",
-            "maxValue": "9223372036854775807",
-            "startWith": "1",
-            "cache": "1",
-            "cycle": false,
-            "schema": "public",
-            "type": "always"
-          }
-        },
-        "bid_id": {
-          "name": "bid_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "from_status": {
-          "name": "from_status",
-          "type": "bid_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "to_status": {
-          "name": "to_status",
-          "type": "bid_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "from_amount_usd_cents": {
-          "name": "from_amount_usd_cents",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "to_amount_usd_cents": {
-          "name": "to_amount_usd_cents",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "actor_type": {
-          "name": "actor_type",
-          "type": "actor_type",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "actor_id": {
-          "name": "actor_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "bid_events_bid_idx": {
-          "name": "bid_events_bid_idx",
-          "columns": [
-            {
-              "expression": "bid_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        }
-      },
-      "foreignKeys": {
-        "bid_events_bid_id_bids_id_fk": {
-          "name": "bid_events_bid_id_bids_id_fk",
-          "tableFrom": "bid_events",
-          "columnsFrom": [
-            "bid_id"
-          ],
-          "tableTo": "bids",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.bids": {
-      "name": "bids",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "bigint",
-          "primaryKey": true,
-          "notNull": true,
-          "identity": {
-            "name": "bids_id_seq",
-            "increment": "1",
-            "minValue": "1",
-            "maxValue": "9223372036854775807",
-            "startWith": "1",
-            "cache": "1",
-            "cycle": false,
-            "schema": "public",
-            "type": "always"
-          }
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "lot_id": {
-          "name": "lot_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "max_bid_usd_cents": {
-          "name": "max_bid_usd_cents",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "is_buy_now": {
-          "name": "is_buy_now",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "status": {
-          "name": "status",
-          "type": "bid_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'pending'"
-        },
-        "sale_at_when_placed": {
-          "name": "sale_at_when_placed",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cutoff_at": {
-          "name": "cutoff_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "lot_snapshot": {
-          "name": "lot_snapshot",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "quote_id": {
-          "name": "quote_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "plan_version_id": {
-          "name": "plan_version_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "terms_version": {
-          "name": "terms_version",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "placed_by": {
-          "name": "placed_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "placed_at": {
-          "name": "placed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "final_price_usd_cents": {
-          "name": "final_price_usd_cents",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "result_at": {
-          "name": "result_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "result_set_by": {
-          "name": "result_set_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "payment_status": {
-          "name": "payment_status",
-          "type": "bid_payment_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'not_required'"
-        },
-        "payment_due_at": {
-          "name": "payment_due_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "paid_marked_at": {
-          "name": "paid_marked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "outbid_by_bid_id": {
-          "name": "outbid_by_bid_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "idempotency_key": {
-          "name": "idempotency_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "bids_one_active_per_lot_uq": {
-          "name": "bids_one_active_per_lot_uq",
-          "columns": [
-            {
-              "expression": "lot_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "with": {},
-          "method": "btree",
-          "where": "\"bids\".\"status\" in ('pending','locked','placed','won_pending_approval')",
-          "concurrently": false
-        },
-        "bids_user_status_idx": {
-          "name": "bids_user_status_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        },
-        "bids_status_cutoff_idx": {
-          "name": "bids_status_cutoff_idx",
-          "columns": [
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "cutoff_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        },
-        "bids_lot_idx": {
-          "name": "bids_lot_idx",
-          "columns": [
-            {
-              "expression": "lot_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        }
-      },
-      "foreignKeys": {
-        "bids_user_id_user_id_fk": {
-          "name": "bids_user_id_user_id_fk",
-          "tableFrom": "bids",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "tableTo": "user",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        },
-        "bids_lot_id_lots_id_fk": {
-          "name": "bids_lot_id_lots_id_fk",
-          "tableFrom": "bids",
-          "columnsFrom": [
-            "lot_id"
-          ],
-          "tableTo": "lots",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        },
-        "bids_quote_id_quotes_id_fk": {
-          "name": "bids_quote_id_quotes_id_fk",
-          "tableFrom": "bids",
-          "columnsFrom": [
-            "quote_id"
-          ],
-          "tableTo": "quotes",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        },
-        "bids_plan_version_id_plan_versions_id_fk": {
-          "name": "bids_plan_version_id_plan_versions_id_fk",
-          "tableFrom": "bids",
-          "columnsFrom": [
-            "plan_version_id"
-          ],
-          "tableTo": "plan_versions",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        },
-        "bids_placed_by_user_id_fk": {
-          "name": "bids_placed_by_user_id_fk",
-          "tableFrom": "bids",
-          "columnsFrom": [
-            "placed_by"
-          ],
-          "tableTo": "user",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        },
-        "bids_result_set_by_user_id_fk": {
-          "name": "bids_result_set_by_user_id_fk",
-          "tableFrom": "bids",
-          "columnsFrom": [
-            "result_set_by"
-          ],
-          "tableTo": "user",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        },
-        "bids_outbid_by_bid_id_bids_id_fk": {
-          "name": "bids_outbid_by_bid_id_bids_id_fk",
-          "tableFrom": "bids",
-          "columnsFrom": [
-            "outbid_by_bid_id"
-          ],
-          "tableTo": "bids",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "bids_idempotency_key_unique": {
-          "name": "bids_idempotency_key_unique",
-          "columns": [
-            "idempotency_key"
-          ],
-          "nullsNotDistinct": false
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "bids_amount_chk": {
-          "name": "bids_amount_chk",
-          "value": "\"bids\".\"max_bid_usd_cents\" > 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.buying_power_accounts": {
-      "name": "buying_power_accounts",
-      "schema": "",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "granted_usd_cents": {
-          "name": "granted_usd_cents",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "reserved_usd_cents": {
-          "name": "reserved_usd_cents",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "consumed_usd_cents": {
-          "name": "consumed_usd_cents",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "plan_version_id": {
-          "name": "plan_version_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "buying_power_accounts_user_id_user_id_fk": {
-          "name": "buying_power_accounts_user_id_user_id_fk",
-          "tableFrom": "buying_power_accounts",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "tableTo": "user",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        },
-        "buying_power_accounts_plan_version_id_plan_versions_id_fk": {
-          "name": "buying_power_accounts_plan_version_id_plan_versions_id_fk",
-          "tableFrom": "buying_power_accounts",
-          "columnsFrom": [
-            "plan_version_id"
-          ],
-          "tableTo": "plan_versions",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "bp_accounts_nonneg_chk": {
-          "name": "bp_accounts_nonneg_chk",
-          "value": "\"buying_power_accounts\".\"granted_usd_cents\" >= 0 and \"buying_power_accounts\".\"reserved_usd_cents\" >= 0 and \"buying_power_accounts\".\"consumed_usd_cents\" >= 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.buying_power_entries": {
-      "name": "buying_power_entries",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "bigint",
-          "primaryKey": true,
-          "notNull": true,
-          "identity": {
-            "name": "buying_power_entries_id_seq",
-            "increment": "1",
-            "minValue": "1",
-            "maxValue": "9223372036854775807",
-            "startWith": "1",
-            "cache": "1",
-            "cycle": false,
-            "schema": "public",
-            "type": "always"
-          }
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "buying_power_entry_kind",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "amount_usd_cents": {
-          "name": "amount_usd_cents",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "deposit_id": {
-          "name": "deposit_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "bid_id": {
-          "name": "bid_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "actor_type": {
-          "name": "actor_type",
-          "type": "actor_type",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "actor_id": {
-          "name": "actor_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "idempotency_key": {
-          "name": "idempotency_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "bp_entries_user_idx": {
-          "name": "bp_entries_user_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        }
-      },
-      "foreignKeys": {
-        "buying_power_entries_user_id_buying_power_accounts_user_id_fk": {
-          "name": "buying_power_entries_user_id_buying_power_accounts_user_id_fk",
-          "tableFrom": "buying_power_entries",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "tableTo": "buying_power_accounts",
-          "columnsTo": [
-            "user_id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        },
-        "buying_power_entries_deposit_id_deposits_id_fk": {
-          "name": "buying_power_entries_deposit_id_deposits_id_fk",
-          "tableFrom": "buying_power_entries",
-          "columnsFrom": [
-            "deposit_id"
-          ],
-          "tableTo": "deposits",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        },
-        "buying_power_entries_bid_id_bids_id_fk": {
-          "name": "buying_power_entries_bid_id_bids_id_fk",
-          "tableFrom": "buying_power_entries",
-          "columnsFrom": [
-            "bid_id"
-          ],
-          "tableTo": "bids",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "buying_power_entries_idempotency_key_unique": {
-          "name": "buying_power_entries_idempotency_key_unique",
-          "columns": [
-            "idempotency_key"
-          ],
-          "nullsNotDistinct": false
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "bp_entries_amount_chk": {
-          "name": "bp_entries_amount_chk",
-          "value": "\"buying_power_entries\".\"amount_usd_cents\" > 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.customer_profiles": {
       "name": "customer_profiles",
       "schema": "",
@@ -1162,6 +431,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "contact_person": {
+          "name": "contact_person",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "vat_number": {
           "name": "vat_number",
           "type": "text",
@@ -1174,9 +449,9 @@
           "primaryKey": false,
           "notNull": false
         },
-        "country": {
-          "name": "country",
-          "type": "char(2)",
+        "street": {
+          "name": "street",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
@@ -1186,9 +461,15 @@
           "primaryKey": false,
           "notNull": false
         },
-        "address": {
-          "name": "address",
+        "postcode": {
+          "name": "postcode",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "country": {
+          "name": "country",
+          "type": "char(2)",
           "primaryKey": false,
           "notNull": false
         },
@@ -1200,6 +481,24 @@
         },
         "phone_verified_at": {
           "name": "phone_verified_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "invoice_details_locked_at": {
+          "name": "invoice_details_locked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "terms_version": {
+          "name": "terms_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "terms_accepted_at": {
+          "name": "terms_accepted_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -1223,15 +522,33 @@
           "primaryKey": false,
           "notNull": false
         },
-        "bidding_blocked_at": {
-          "name": "bidding_blocked_at",
+        "suspended_at": {
+          "name": "suspended_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
-        "bidding_blocked_reason": {
-          "name": "bidding_blocked_reason",
+        "suspended_reason": {
+          "name": "suspended_reason",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "deposit_percent_override": {
+          "name": "deposit_percent_override",
+          "type": "numeric(5, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "max_limit_usd_cents_override": {
+          "name": "max_limit_usd_cents_override",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "active_lots_count_override": {
+          "name": "active_lots_count_override",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         },
@@ -1283,7 +600,12 @@
         }
       },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "customer_overrides_chk": {
+          "name": "customer_overrides_chk",
+          "value": "(\"customer_profiles\".\"deposit_percent_override\" is null or (\"customer_profiles\".\"deposit_percent_override\" > 0 and \"customer_profiles\".\"deposit_percent_override\" <= 100))\n        and (\"customer_profiles\".\"max_limit_usd_cents_override\" is null or \"customer_profiles\".\"max_limit_usd_cents_override\" > 0)\n        and (\"customer_profiles\".\"active_lots_count_override\" is null or \"customer_profiles\".\"active_lots_count_override\" > 0)"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.deposit_refund_requests": {
@@ -1438,12 +760,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "bid_id": {
-          "name": "bid_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
         "idempotency_key": {
           "name": "idempotency_key",
           "type": "text",
@@ -1523,19 +839,6 @@
           "onUpdate": "no action",
           "onDelete": "no action"
         },
-        "deposit_transactions_bid_id_bids_id_fk": {
-          "name": "deposit_transactions_bid_id_bids_id_fk",
-          "tableFrom": "deposit_transactions",
-          "columnsFrom": [
-            "bid_id"
-          ],
-          "tableTo": "bids",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        },
         "deposit_transactions_created_by_user_id_fk": {
           "name": "deposit_transactions_created_by_user_id_fk",
           "tableFrom": "deposit_transactions",
@@ -1600,26 +903,44 @@
           "primaryKey": false,
           "notNull": true
         },
-        "plan_version_id": {
-          "name": "plan_version_id",
+        "plan_id": {
+          "name": "plan_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "grants_limit_usd_cents": {
+          "name": "grants_limit_usd_cents",
           "type": "bigint",
           "primaryKey": false,
           "notNull": true
         },
-        "upgrades_deposit_id": {
-          "name": "upgrades_deposit_id",
+        "deposit_usd_cents": {
+          "name": "deposit_usd_cents",
           "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ecb_rate": {
+          "name": "ecb_rate",
+          "type": "numeric(14, 6)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "fx_margin_percent": {
+          "name": "fx_margin_percent",
+          "type": "numeric(5, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "applied_rate": {
+          "name": "applied_rate",
+          "type": "numeric(14, 6)",
           "primaryKey": false,
           "notNull": false
         },
         "amount_eur_cents": {
           "name": "amount_eur_cents",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "grants_buying_power_usd_cents": {
-          "name": "grants_buying_power_usd_cents",
           "type": "bigint",
           "primaryKey": false,
           "notNull": true
@@ -1651,14 +972,26 @@
           "primaryKey": false,
           "notNull": false
         },
-        "succeeded_at": {
-          "name": "succeeded_at",
-          "type": "timestamp with time zone",
+        "manual_reference": {
+          "name": "manual_reference",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
-        "refund_requested_at": {
-          "name": "refund_requested_at",
+        "idempotency_key": {
+          "name": "idempotency_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "recorded_by": {
+          "name": "recorded_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "succeeded_at": {
+          "name": "succeeded_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -1715,26 +1048,26 @@
           "onUpdate": "no action",
           "onDelete": "no action"
         },
-        "deposits_plan_version_id_plan_versions_id_fk": {
-          "name": "deposits_plan_version_id_plan_versions_id_fk",
+        "deposits_plan_id_plans_id_fk": {
+          "name": "deposits_plan_id_plans_id_fk",
           "tableFrom": "deposits",
           "columnsFrom": [
-            "plan_version_id"
+            "plan_id"
           ],
-          "tableTo": "plan_versions",
+          "tableTo": "plans",
           "columnsTo": [
             "id"
           ],
           "onUpdate": "no action",
           "onDelete": "no action"
         },
-        "deposits_upgrades_deposit_id_deposits_id_fk": {
-          "name": "deposits_upgrades_deposit_id_deposits_id_fk",
+        "deposits_recorded_by_user_id_fk": {
+          "name": "deposits_recorded_by_user_id_fk",
           "tableFrom": "deposits",
           "columnsFrom": [
-            "upgrades_deposit_id"
+            "recorded_by"
           ],
-          "tableTo": "deposits",
+          "tableTo": "user",
           "columnsTo": [
             "id"
           ],
@@ -1757,13 +1090,24 @@
             "stripe_payment_intent_id"
           ],
           "nullsNotDistinct": false
+        },
+        "deposits_idempotency_key_unique": {
+          "name": "deposits_idempotency_key_unique",
+          "columns": [
+            "idempotency_key"
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
       "checkConstraints": {
         "deposits_amount_chk": {
           "name": "deposits_amount_chk",
-          "value": "\"deposits\".\"amount_eur_cents\" > 0 and \"deposits\".\"grants_buying_power_usd_cents\" > 0"
+          "value": "\"deposits\".\"amount_eur_cents\" > 0 and \"deposits\".\"grants_limit_usd_cents\" > 0 and \"deposits\".\"deposit_usd_cents\" > 0"
+        },
+        "deposits_rate_chk": {
+          "name": "deposits_rate_chk",
+          "value": "\"deposits\".\"payment_method\" is not distinct from 'manual' or (\"deposits\".\"ecb_rate\" is not null and \"deposits\".\"applied_rate\" is not null and \"deposits\".\"fx_margin_percent\" is not null)"
         }
       },
       "isRLSEnabled": false
@@ -2177,6 +1521,207 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.limit_accounts": {
+      "name": "limit_accounts",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "granted_usd_cents": {
+          "name": "granted_usd_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "limit_accounts_user_id_user_id_fk": {
+          "name": "limit_accounts_user_id_user_id_fk",
+          "tableFrom": "limit_accounts",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "tableTo": "user",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "limit_accounts_nonneg_chk": {
+          "name": "limit_accounts_nonneg_chk",
+          "value": "\"limit_accounts\".\"granted_usd_cents\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.limit_entries": {
+      "name": "limit_entries",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "bigint",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "name": "limit_entries_id_seq",
+            "increment": "1",
+            "minValue": "1",
+            "maxValue": "9223372036854775807",
+            "startWith": "1",
+            "cache": "1",
+            "cycle": false,
+            "schema": "public",
+            "type": "always"
+          }
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "limit_entry_kind",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "amount_usd_cents": {
+          "name": "amount_usd_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "deposit_id": {
+          "name": "deposit_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actor_type": {
+          "name": "actor_type",
+          "type": "actor_type",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor_id": {
+          "name": "actor_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "idempotency_key": {
+          "name": "idempotency_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "limit_entries_user_idx": {
+          "name": "limit_entries_user_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "limit_entries_user_id_limit_accounts_user_id_fk": {
+          "name": "limit_entries_user_id_limit_accounts_user_id_fk",
+          "tableFrom": "limit_entries",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "tableTo": "limit_accounts",
+          "columnsTo": [
+            "user_id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "limit_entries_deposit_id_deposits_id_fk": {
+          "name": "limit_entries_deposit_id_deposits_id_fk",
+          "tableFrom": "limit_entries",
+          "columnsFrom": [
+            "deposit_id"
+          ],
+          "tableTo": "deposits",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "limit_entries_idempotency_key_unique": {
+          "name": "limit_entries_idempotency_key_unique",
+          "columns": [
+            "idempotency_key"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "limit_entries_amount_chk": {
+          "name": "limit_entries_amount_chk",
+          "value": "\"limit_entries\".\"amount_usd_cents\" > 0"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.lot_raw": {
@@ -2774,12 +2319,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "bid_id": {
-          "name": "bid_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
         "next_attempt_at": {
           "name": "next_attempt_at",
           "type": "timestamp with time zone",
@@ -2832,19 +2371,6 @@
             "user_id"
           ],
           "tableTo": "user",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "set null"
-        },
-        "notifications_bid_id_bids_id_fk": {
-          "name": "notifications_bid_id_bids_id_fk",
-          "tableFrom": "notifications",
-          "columnsFrom": [
-            "bid_id"
-          ],
-          "tableTo": "bids",
           "columnsTo": [
             "id"
           ],
@@ -3020,158 +2546,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.plan_versions": {
-      "name": "plan_versions",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "bigint",
-          "primaryKey": true,
-          "notNull": true,
-          "identity": {
-            "name": "plan_versions_id_seq",
-            "increment": "1",
-            "minValue": "1",
-            "maxValue": "9223372036854775807",
-            "startWith": "1",
-            "cache": "1",
-            "cycle": false,
-            "schema": "public",
-            "type": "always"
-          }
-        },
-        "plan_id": {
-          "name": "plan_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "version": {
-          "name": "version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "deposit_eur_cents": {
-          "name": "deposit_eur_cents",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "buying_power_usd_cents": {
-          "name": "buying_power_usd_cents",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "max_active_bids": {
-          "name": "max_active_bids",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "max_bid_per_lot_usd_cents": {
-          "name": "max_bid_per_lot_usd_cents",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "stripe_price_id": {
-          "name": "stripe_price_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "effective_from": {
-          "name": "effective_from",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "effective_to": {
-          "name": "effective_to",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "plan_versions_plan_version_uq": {
-          "name": "plan_versions_plan_version_uq",
-          "columns": [
-            {
-              "expression": "plan_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "version",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        }
-      },
-      "foreignKeys": {
-        "plan_versions_plan_id_plans_id_fk": {
-          "name": "plan_versions_plan_id_plans_id_fk",
-          "tableFrom": "plan_versions",
-          "columnsFrom": [
-            "plan_id"
-          ],
-          "tableTo": "plans",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        },
-        "plan_versions_created_by_user_id_fk": {
-          "name": "plan_versions_created_by_user_id_fk",
-          "tableFrom": "plan_versions",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "tableTo": "user",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "plan_versions_amounts_chk": {
-          "name": "plan_versions_amounts_chk",
-          "value": "\"plan_versions\".\"deposit_eur_cents\" > 0 and \"plan_versions\".\"buying_power_usd_cents\" > 0 and \"plan_versions\".\"max_active_bids\" > 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.plans": {
       "name": "plans",
       "schema": "",
@@ -3205,6 +2579,18 @@
           "primaryKey": false,
           "notNull": true
         },
+        "limit_usd_cents": {
+          "name": "limit_usd_cents",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "active_lots_count_limit": {
+          "name": "active_lots_count_limit",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "is_public": {
           "name": "is_public",
           "type": "boolean",
@@ -3219,12 +2605,6 @@
           "notNull": true,
           "default": true
         },
-        "assigned_user_id": {
-          "name": "assigned_user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "sort_order": {
           "name": "sort_order",
           "type": "integer",
@@ -3238,24 +2618,17 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
         }
       },
       "indexes": {},
-      "foreignKeys": {
-        "plans_assigned_user_id_user_id_fk": {
-          "name": "plans_assigned_user_id_user_id_fk",
-          "tableFrom": "plans",
-          "columnsFrom": [
-            "assigned_user_id"
-          ],
-          "tableTo": "user",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        }
-      },
+      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "plans_code_unique": {
@@ -3267,7 +2640,12 @@
         }
       },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "plans_amounts_chk": {
+          "name": "plans_amounts_chk",
+          "value": "\"plans\".\"limit_usd_cents\" > 0 and (\"plans\".\"active_lots_count_limit\" is null or \"plans\".\"active_lots_count_limit\" > 0)"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.ports": {
@@ -3336,137 +2714,6 @@
           "nullsNotDistinct": false
         }
       },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.quotes": {
-      "name": "quotes",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "bigint",
-          "primaryKey": true,
-          "notNull": true,
-          "identity": {
-            "name": "quotes_id_seq",
-            "increment": "1",
-            "minValue": "1",
-            "maxValue": "9223372036854775807",
-            "startWith": "1",
-            "cache": "1",
-            "cycle": false,
-            "schema": "public",
-            "type": "always"
-          }
-        },
-        "lot_id": {
-          "name": "lot_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "bid_usd_cents": {
-          "name": "bid_usd_cents",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "rate_card_id": {
-          "name": "rate_card_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "fx_rate_date": {
-          "name": "fx_rate_date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "fx_rate": {
-          "name": "fx_rate",
-          "type": "numeric(14, 6)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "inputs": {
-          "name": "inputs",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "lines": {
-          "name": "lines",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "total_eur_cents": {
-          "name": "total_eur_cents",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "quotes_lot_id_lots_id_fk": {
-          "name": "quotes_lot_id_lots_id_fk",
-          "tableFrom": "quotes",
-          "columnsFrom": [
-            "lot_id"
-          ],
-          "tableTo": "lots",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        },
-        "quotes_user_id_user_id_fk": {
-          "name": "quotes_user_id_user_id_fk",
-          "tableFrom": "quotes",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "tableTo": "user",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        },
-        "quotes_rate_card_id_rate_cards_id_fk": {
-          "name": "quotes_rate_card_id_rate_cards_id_fk",
-          "tableFrom": "quotes",
-          "columnsFrom": [
-            "rate_card_id"
-          ],
-          "tableTo": "rate_cards",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -4919,46 +4166,6 @@
         "iaai"
       ]
     },
-    "public.bid_payment_status": {
-      "name": "bid_payment_status",
-      "schema": "public",
-      "values": [
-        "not_required",
-        "pending",
-        "paid",
-        "overdue",
-        "forfeited"
-      ]
-    },
-    "public.bid_status": {
-      "name": "bid_status",
-      "schema": "public",
-      "values": [
-        "pending",
-        "locked",
-        "placed",
-        "won_pending_approval",
-        "won",
-        "lost",
-        "not_placed",
-        "cancelled",
-        "outbid"
-      ]
-    },
-    "public.buying_power_entry_kind": {
-      "name": "buying_power_entry_kind",
-      "schema": "public",
-      "values": [
-        "grant",
-        "revoke",
-        "reserve",
-        "release",
-        "consume",
-        "restore",
-        "adjust_up",
-        "adjust_down"
-      ]
-    },
     "public.customer_type": {
       "name": "customer_type",
       "schema": "public",
@@ -4985,10 +4192,7 @@
         "payment",
         "refund",
         "forfeit",
-        "apply_to_purchase",
-        "dispute_opened",
-        "dispute_won",
-        "dispute_lost"
+        "apply_to_purchase"
       ]
     },
     "public.export_status": {
@@ -5022,6 +4226,16 @@
         "resubmission_requested",
         "expired",
         "abandoned"
+      ]
+    },
+    "public.limit_entry_kind": {
+      "name": "limit_entry_kind",
+      "schema": "public",
+      "values": [
+        "grant",
+        "revoke",
+        "adjust_up",
+        "adjust_down"
       ]
     },
     "public.lot_status": {
@@ -5071,7 +4285,8 @@
       "schema": "public",
       "values": [
         "card",
-        "bank_transfer"
+        "bank_transfer",
+        "manual"
       ]
     },
     "public.port_kind": {
@@ -5125,6 +4340,7 @@
       "values": [
         "platform",
         "stripe_dashboard",
+        "manual",
         "system"
       ]
     },

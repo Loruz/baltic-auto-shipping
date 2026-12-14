@@ -1,28 +1,29 @@
-/** /admin read models and plan editing against a real, freshly migrated Postgres (plan §5). */
+/** /admin read models and preset editing against a real, freshly migrated Postgres (plan §5). */
 import { createDb, type Db } from "@bas/db";
-import { auditLog, deposits, planVersions, plans } from "@bas/db/schema";
+import { auditLog, deposits, plans } from "@bas/db/schema";
 import { openScratchDatabase } from "@bas/db/testing";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   BillingError,
   FakePaymentProvider,
+  activePresets,
   adminDepositDetail,
   adminDepositList,
-  adminPlanList,
-  createPlan,
+  adminPresetList,
+  createPreset,
   deductDeposit,
   fakeStripeEvents as fake,
-  plansFor,
   processStripeEvents,
+  recordManualPayment,
   refundDeposit,
-  requestRefund,
-  savePlan,
+  savePreset,
   startCheckout,
   storeStripeEvent,
   type BillingErrorCode,
 } from "./index.ts";
+import { createCustomer, seedEcbRate } from "./test-support.ts";
 
 const baseUrl = process.env.DATABASE_URL;
 
@@ -46,28 +47,19 @@ describe.skipIf(!baseUrl)("admin billing against Postgres", () => {
       emit: (event) => storeStripeEvent(db, event),
     });
     for (const plan of await db.select().from(plans)) planIds[plan.code] = plan.id;
-    adminId = await person();
+    await seedEcbRate(db);
+    adminId = await createCustomer(db);
   });
 
   afterAll(async () => {
     await close?.();
   });
 
-  async function person(email = `${randomUUID()}@demo.invalid`) {
-    const id = randomUUID();
-    await db.execute(
-      sql`insert into "user"(id, name, email, email_verified) values (${id}, 'C', ${email}, true)`,
-    );
-    await db.execute(
-      sql`update customer_profiles set kyc_approved_at = now() where user_id = ${id}`,
-    );
-    return id;
-  }
-
-  async function paidDeposit(userId: string, plan = "basic") {
+  /** A paid card deposit for the Standard preset: $10,000 limit, €969.00. */
+  async function paidDeposit(userId: string) {
     const { depositId } = await startCheckout(db, provider, {
       userId,
-      planId: planIds[plan]!,
+      planId: planIds.standard!,
       successUrl: "http://localhost/ok",
       cancelUrl: "http://localhost/cancel",
     });
@@ -86,99 +78,96 @@ describe.skipIf(!baseUrl)("admin billing against Postgres", () => {
     );
   }
 
-  const basicNow = async () => (await adminPlanList(db)).find((p) => p.code === "basic")!;
+  const presetTerms = {
+    name: "Dealer",
+    limitUsdCents: 5_000_000,
+    activeLotsCountLimit: 20,
+    sortOrder: 40,
+    isActive: true,
+  };
 
-  it("new plan terms start a new version; paid deposits keep the old one", async () => {
-    const before = await basicNow();
-    const depositId = await paidDeposit(await person());
-    const [{ planVersionId: paidUnder } = { planVersionId: 0 }] = await db
-      .select({ planVersionId: deposits.planVersionId })
-      .from(deposits)
-      .where(eq(deposits.id, depositId));
+  it("edits a preset; past deposits keep the limit they were paid for", async () => {
+    const userId = await createCustomer(db);
+    const depositId = await paidDeposit(userId);
+    const standard = (await adminPresetList(db)).find((p) => p.code === "standard")!;
 
-    const version = await savePlan(db, {
-      planId: before.planId,
-      name: before.name,
-      sortOrder: before.sortOrder,
-      isActive: true,
-      depositEurCents: 150_000,
-      buyingPowerUsdCents: 1_200_000,
-      maxActiveBids: 3,
-      maxBidPerLotUsdCents: null,
+    await savePreset(db, {
+      ...standard,
+      limitUsdCents: 1_200_000,
+      activeLotsCountLimit: null,
       adminUserId: adminId,
     });
-
-    expect(version).toBe(before.version + 1);
-    expect(await basicNow()).toMatchObject({ version, depositEurCents: 150_000, maxActiveBids: 3 });
-    const offer = (await plansFor(db, null)).find((p) => p.code === "basic");
-    expect(offer).toMatchObject({ depositEurCents: 150_000, buyingPowerUsdCents: 1_200_000 });
-    const [old] = await db.select().from(planVersions).where(eq(planVersions.id, paidUnder));
-    expect(old?.effectiveTo).not.toBeNull();
-    const [audit] = await db
+    expect((await activePresets(db)).find((p) => p.code === "standard")).toMatchObject({
+      limitUsdCents: 1_200_000,
+      activeLotsCountLimit: null,
+    });
+    expect((await adminDepositDetail(db, depositId))?.grantsLimitUsdCents).toBe(1_000_000);
+    const audits = await db
       .select()
       .from(auditLog)
-      .where(and(eq(auditLog.action, "plan.update"), eq(auditLog.entityId, String(before.planId))));
-    expect(audit?.before).toMatchObject({ depositEurCents: before.depositEurCents });
-    expect(audit?.after).toMatchObject({ depositEurCents: 150_000, version });
-  });
+      .where(
+        and(eq(auditLog.action, "plan.update"), eq(auditLog.entityId, String(standard.planId))),
+      );
+    expect(audits).toHaveLength(1);
 
-  it("renaming or hiding a plan keeps its version; bad terms are refused", async () => {
-    const pro = (await adminPlanList(db)).find((p) => p.code === "pro")!;
-    const save = (changes: Partial<Parameters<typeof savePlan>[1]>) =>
-      savePlan(db, { ...pro, isActive: true, adminUserId: adminId, ...changes });
-
-    expect(await save({ name: "Pro dealer", isActive: false })).toBe(pro.version);
-    expect((await plansFor(db, null)).some((p) => p.code === "pro")).toBe(false);
-    expect((await adminPlanList(db)).find((p) => p.code === "pro")).toMatchObject({
-      name: "Pro dealer",
-      isActive: false,
-    });
-    await expectCode(save({ maxActiveBids: 0 }), "INVALID_PLAN_TERMS");
-    await expectCode(save({ name: "  " }), "INVALID_PLAN_TERMS");
-    await save({ name: pro.name, isActive: true });
-  });
-
-  it("a custom plan is offered only to its customer", async () => {
-    const dealerEmail = `Dealer-${randomUUID()}@demo.invalid`;
-    const dealer = await person(dealerEmail.toLowerCase());
-    const terms = {
-      name: "Dealer",
-      sortOrder: 50,
-      depositEurCents: 900_000,
-      buyingPowerUsdCents: 10_000_000,
-      maxActiveBids: 25,
-      maxBidPerLotUsdCents: 3_000_000,
+    // Saving the same values again writes no audit row.
+    await savePreset(db, {
+      ...standard,
+      limitUsdCents: 1_200_000,
+      activeLotsCountLimit: null,
       adminUserId: adminId,
-    };
-    const planId = await createPlan(db, { ...terms, assignedUserEmail: dealerEmail });
-    const second = await createPlan(db, { ...terms, assignedUserEmail: dealerEmail });
-
-    const codes = (await adminPlanList(db))
-      .filter((p) => [planId, second].includes(p.planId))
-      .map((p) => p.code);
-    expect(codes.sort()).toEqual(["custom-dealer", "custom-dealer-2"]);
-    expect((await plansFor(db, dealer)).find((p) => p.planId === planId)).toMatchObject({
-      isCustom: true,
-      maxBidPerLotUsdCents: 3_000_000,
     });
-    expect((await plansFor(db, await person())).some((p) => p.planId === planId)).toBe(false);
+    expect(
+      await db
+        .select()
+        .from(auditLog)
+        .where(eq(auditLog.entityId, String(standard.planId))),
+    ).toHaveLength(1);
+
+    // Later tests buy the Standard preset at its default terms.
+    await savePreset(db, { ...standard, adminUserId: adminId });
+  });
+
+  it("adds and hides presets; bad terms are refused", async () => {
+    const id = await createPreset(db, { ...presetTerms, adminUserId: adminId });
+    const second = await createPreset(db, { ...presetTerms, adminUserId: adminId });
+    const codes = (await adminPresetList(db)).filter((p) => [id, second].includes(p.planId));
+    expect(codes.map((p) => p.code).sort()).toEqual(["dealer", "dealer-2"]);
+    expect((await activePresets(db)).some((p) => p.planId === id)).toBe(true);
+
+    await savePreset(db, { ...presetTerms, planId: id, isActive: false, adminUserId: adminId });
+    expect((await activePresets(db)).some((p) => p.planId === id)).toBe(false);
+
     await expectCode(
-      createPlan(db, { ...terms, assignedUserEmail: "nobody@demo.invalid" }),
-      "CUSTOMER_NOT_FOUND",
+      createPreset(db, { ...presetTerms, limitUsdCents: 0, adminUserId: adminId }),
+      "INVALID_PLAN_TERMS",
+    );
+    await expectCode(
+      createPreset(db, { ...presetTerms, name: " ", adminUserId: adminId }),
+      "INVALID_PLAN_TERMS",
+    );
+    await expectCode(
+      savePreset(db, { ...presetTerms, planId: 999_999, adminUserId: adminId }),
+      "PLAN_NOT_AVAILABLE",
     );
   });
 
-  it("lists deposits needing action and shows a deposit's history", async () => {
-    const userId = await person();
-    const depositId = await paidDeposit(userId, "standard");
-    await requestRefund(db, userId);
+  it("lists deposits and shows a deposit's price, history and held refunds", async () => {
+    const userId = await createCustomer(db);
+    const depositId = await paidDeposit(userId);
 
     const row = (await adminDepositList(db)).find((d) => d.id === depositId);
-    expect(row).toMatchObject({ needsAction: true, remainingEurCents: 270_000 });
+    expect(row).toMatchObject({
+      planName: "Standard",
+      grantsLimitUsdCents: 1_000_000,
+      amountEurCents: 96_900,
+      remainingEurCents: 96_900,
+      needsAction: false,
+    });
 
     await deductDeposit(db, {
       depositId,
-      amountEurCents: 13_500,
+      amountEurCents: 9_690,
       kind: "forfeit",
       reason: "Copart late-payment fee",
       adminUserId: adminId,
@@ -194,7 +183,7 @@ describe.skipIf(!baseUrl)("admin billing against Postgres", () => {
     await expect(
       refundDeposit(db, failing, {
         depositId,
-        amountEurCents: 21_500,
+        amountEurCents: 20_000,
         adminUserId: adminId,
         idempotencyKey: randomUUID(),
       }),
@@ -203,14 +192,36 @@ describe.skipIf(!baseUrl)("admin billing against Postgres", () => {
     const detail = await adminDepositDetail(db, depositId);
     expect(detail).toMatchObject({
       status: "succeeded",
-      remainingEurCents: 235_000,
-      refundBlocked: false,
-      pendingRefunds: [{ amountEurCents: 21_500 }],
+      remainingEurCents: 96_900 - 9_690 - 20_000,
+      depositUsdCents: 100_000,
+      ecbRate: "0.950000",
+      fxMarginPercent: "2.00",
+      appliedRate: "0.969000",
+      pendingRefunds: [{ amountEurCents: 20_000 }],
     });
     expect(detail?.transactions.map((t) => [t.kind, t.amountEurCents, t.reason])).toEqual([
-      ["payment", 270_000, null],
-      ["forfeit", 13_500, "Copart late-payment fee"],
+      ["payment", 96_900, null],
+      ["forfeit", 9_690, "Copart late-payment fee"],
     ]);
     expect(await adminDepositDetail(db, 999_999)).toBeNull();
+  });
+
+  it("shows a manual payment with its reference and no exchange rate", async () => {
+    const userId = await createCustomer(db);
+    const depositId = await recordManualPayment(db, {
+      userId,
+      limitUsdCents: 500_000,
+      amountEurCents: 48_000,
+      reference: "Cash receipt 0042",
+      adminUserId: adminId,
+      idempotencyKey: randomUUID(),
+    });
+    expect(await adminDepositDetail(db, depositId)).toMatchObject({
+      planName: null,
+      paymentMethod: "manual",
+      manualReference: "Cash receipt 0042",
+      ecbRate: null,
+      remainingEurCents: 48_000,
+    });
   });
 });

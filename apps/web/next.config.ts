@@ -12,9 +12,10 @@ const config: NextConfig = {
   // Workspace packages ship TypeScript source.
   transpilePackages: [
     "@bas/auctions",
-    "@bas/bidding",
+    "@bas/bidmanager",
     "@bas/billing",
     "@bas/config",
+    "@bas/customers",
     "@bas/db",
     "@bas/i18n",
     "@bas/kyc",

@@ -2,7 +2,7 @@
  * The USD → EUR rate (plan §4.6 "Exchange rate"): the ECB reference rate on or before the day,
  * fetched daily by the worker's `fx.fetch` job. On weekends and holidays the last rate is used.
  */
-import type { Db } from "@bas/db";
+import type { Db, Tx } from "@bas/db";
 import { fxRates } from "@bas/db/schema";
 import { and, desc, eq, lte } from "drizzle-orm";
 import { invertDecimal } from "./decimal.ts";
@@ -18,7 +18,7 @@ export const vilniusDate = (at: Date) =>
 
 /** The newest rate dated on or before `onOrBefore` (default: today in Vilnius). */
 export async function latestFxRate(
-  db: Db,
+  db: Db | Tx,
   onOrBefore = vilniusDate(new Date()),
 ): Promise<FxRate | null> {
   const [row] = await db

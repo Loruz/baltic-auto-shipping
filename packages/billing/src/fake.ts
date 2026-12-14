@@ -76,25 +76,6 @@ export const fakeStripeEvents = {
       },
       input.refundId,
     ),
-  disputeCreated: (input: { disputeId: string; paymentIntent: string; amountEurCents: number }) =>
-    fakeEvent(
-      "charge.dispute.created",
-      {
-        id: input.disputeId,
-        object: "dispute",
-        status: "needs_response",
-        amount: input.amountEurCents,
-        currency: "eur",
-        payment_intent: input.paymentIntent,
-      },
-      input.disputeId,
-    ),
-  disputeClosed: (input: { disputeId: string; won: boolean }) =>
-    fakeEvent(
-      "charge.dispute.closed",
-      { id: input.disputeId, object: "dispute", status: input.won ? "won" : "lost" },
-      input.disputeId,
-    ),
   transferFunded: (input: { customerId: string; amountEurCents: number }) =>
     fakeEvent(
       "customer_cash_balance_transaction.created",

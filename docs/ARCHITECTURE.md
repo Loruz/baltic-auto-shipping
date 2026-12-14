@@ -10,7 +10,7 @@ apps are thin shells around them.
             └───────────────┬────────────────────────────┘   └──────────────┬───────────────┘
                             │  both import domain packages, never each other │
    ┌────────────┬───────────┼──────────┬───────────┬──────────┬─────────────┼─────────┐
- auctions    pricing     bidding    billing       kyc      search    notifications   i18n
+ auctions    pricing   bidmanager  billing   customers  kyc  search  notifications  i18n
    └────────────┴───────────┴──────────┴─────┬─────┴──────────┴─────────────┘
                                              db  (Drizzle schema, migrations)
                                            config (tsconfig, eslint, env schema)
@@ -38,6 +38,7 @@ Locally, everything runs offline (plan §6):
 | `LOT_PROVIDER` | `LotDataProvider` (`@bas/auctions`) | `apibara` | `fixtures` (replays `docs/phase-0/trial-results/`) |
 | `KYC_PROVIDER` | `KycProvider` (`@bas/kyc`) | `ondato` | `fake` |
 | `PAYMENT_PROVIDER` | `PaymentProvider` (`@bas/billing`) | `stripe` | `fake` |
+| `VIES_PROVIDER` | `VatChecker` (`@bas/customers`) | `vies` | `fake` (even last digit = valid) |
 | `EMAIL_TRANSPORT` | `@bas/notifications` | `resend` | `smtp` → Mailpit |
 | `TELEGRAM_TRANSPORT` | `@bas/notifications` | `bot` | `log` |
 
