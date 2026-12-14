@@ -1,6 +1,6 @@
 /**
- * Writes outbox rows (plan §4.7). Call inside the transaction that makes the change, so the message
- * exists only if the change commits. The `outbox.send` job (M6) delivers them.
+ * Writes outbox rows (plan §4.8). Call inside the transaction that makes the change, so the message
+ * exists only if the change commits. The `outbox.send` job delivers them.
  */
 import type { Db, Tx } from "@bas/db";
 import { customerProfiles, notifications, siteSettings, user } from "@bas/db/schema";

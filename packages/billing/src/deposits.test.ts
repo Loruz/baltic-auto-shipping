@@ -1,15 +1,19 @@
 /**
- * Deposits ↔ buying power against a real, freshly migrated Postgres (plan §4.2, §4.5, §7.1 M2).
+ * Deposits ↔ bidding limit against a real, freshly migrated Postgres (plan §4.3, §4.6, §7.1 M2).
  * Events go through the same inbox and processing as Stripe webhooks, via the fake provider.
+ *
+ * Prices: the ECB rate is 0.95 and the margin 2 %, so the applied rate is 0.969. The Standard
+ * preset ($10,000 limit, 10 %) is a $1,000 deposit → €969.00; a tenth of it is €96.90 ↔ $1,000.
  */
+import { CustomerError, type CustomerErrorCode } from "@bas/customers";
 import { createDb, type Db } from "@bas/db";
 import {
   auditLog,
-  buyingPowerAccounts,
-  buyingPowerEntries,
-  depositTransactions,
   depositRefundRequests,
+  depositTransactions,
   deposits,
+  limitAccounts,
+  limitEntries,
   notifications,
   plans,
   siteSettings,
@@ -23,21 +27,26 @@ import type Stripe from "stripe";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   BillingError,
-  billingSummary,
-  plansFor,
   FakePaymentProvider,
   deductDeposit,
+  depositOffer,
   fakeStripeEvents as fake,
+  limitSummary,
   processStripeEvents,
+  recordManualPayment,
   refundDeposit,
   remainingEurCents,
-  requestRefund,
   startCheckout,
   storeStripeEvent,
   type BillingErrorCode,
 } from "./index.ts";
+import { createCustomer, seedEcbRate, type CustomerSetup } from "./test-support.ts";
 
 const baseUrl = process.env.DATABASE_URL;
+
+/** €969.00, the Standard preset's deposit at the test rate. */
+const STANDARD_EUR = 96_900;
+const STANDARD_USD = 1_000_000;
 
 function gate() {
   let resolve!: () => void;
@@ -70,30 +79,21 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
       key: BROKER_RECIPIENT_SETTINGS.email,
       value: ["broker@demo.invalid"],
     });
+    await seedEcbRate(db);
   });
 
   afterAll(async () => {
     await close?.();
   });
 
-  /** A customer; the user_bootstrap trigger adds the profile and the buying-power account. */
-  async function customer({ verified = true, kyc = true } = {}) {
-    const id = randomUUID();
-    await db.execute(
-      sql`insert into "user"(id, name, email, email_verified) values (${id}, 'C', ${`${id}@demo.invalid`}, ${verified})`,
-    );
-    if (kyc) {
-      await db.execute(
-        sql`update customer_profiles set kyc_approved_at = now() where user_id = ${id}`,
-      );
-    }
-    return id;
-  }
+  const customer = (setup?: CustomerSetup) => createCustomer(db, setup);
 
-  async function checkout(userId: string, plan = "basic") {
+  /** A preset by code, or a custom limit in USD cents. */
+  async function checkout(userId: string, pick: string | number = "standard") {
+    const choice = typeof pick === "string" ? { planId: planIds[pick]! } : { limitUsdCents: pick };
     const { depositId } = await startCheckout(db, provider, {
       userId,
-      planId: planIds[plan]!,
+      ...choice,
       successUrl: "http://localhost/ok",
       cancelUrl: "http://localhost/cancel",
     });
@@ -108,14 +108,15 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
     return result;
   }
 
-  async function payByCard(userId: string, plan = "basic") {
-    const deposit = await checkout(userId, plan);
+  async function payByCard(userId: string, pick: string | number = "standard") {
+    const deposit = await checkout(userId, pick);
     await send(fake.checkoutCompleted(deposit.stripeCheckoutSessionId!, deposit.id, true));
     return deposit;
   }
 
-  const account = async (userId: string) =>
-    (await db.select().from(buyingPowerAccounts).where(eq(buyingPowerAccounts.userId, userId)))[0]!;
+  const limitOf = async (userId: string) =>
+    (await db.select().from(limitAccounts).where(eq(limitAccounts.userId, userId)))[0]!
+      .grantedUsdCents;
   const depositRow = async (id: number) =>
     (await db.select().from(deposits).where(eq(deposits.id, id)))[0]!;
   const txRows = (depositId: number) =>
@@ -123,8 +124,8 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
   const grants = (userId: string) =>
     db
       .select()
-      .from(buyingPowerEntries)
-      .where(and(eq(buyingPowerEntries.userId, userId), eq(buyingPowerEntries.kind, "grant")));
+      .from(limitEntries)
+      .where(and(eq(limitEntries.userId, userId), eq(limitEntries.kind, "grant")));
   const brokerAlerts = (alert: string) =>
     db
       .select()
@@ -141,39 +142,85 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
       (error) => error instanceof BillingError && error.code === code,
     );
   }
+  async function expectStep(promise: Promise<unknown>, code: CustomerErrorCode) {
+    await expect(promise).rejects.toSatisfy(
+      (error) => error instanceof CustomerError && error.code === code,
+    );
+  }
 
-  it("refuses a plan without a verified email or an approved ID check", async () => {
-    await expectCode(checkout(await customer({ verified: false })), "EMAIL_NOT_VERIFIED");
-    await expectCode(checkout(await customer({ kyc: false })), "KYC_REQUIRED");
+  it("refuses a deposit until every onboarding step is done", async () => {
+    await expectStep(checkout(await customer({ verified: false })), "EMAIL_NOT_VERIFIED");
+    await expectStep(checkout(await customer({ kyc: false })), "KYC_REQUIRED");
+    await expectStep(checkout(await customer({ invoice: false })), "INVOICE_DETAILS_REQUIRED");
+    await expectStep(checkout(await customer({ terms: false })), "TERMS_REQUIRED");
+    const suspended = await customer();
+    await db.execute(
+      sql`update customer_profiles set suspended_at = now() where user_id = ${suspended}`,
+    );
+    await expectStep(checkout(suspended), "SUSPENDED");
   });
 
-  it("a card payment grants the plan's buying power and sets the plan", async () => {
+  it("prices a preset in EUR at the ECB rate plus the margin and fixes it on the deposit", async () => {
+    const deposit = await checkout(await customer());
+    expect(deposit).toMatchObject({
+      planId: planIds.standard,
+      grantsLimitUsdCents: STANDARD_USD,
+      depositUsdCents: 100_000,
+      ecbRate: "0.950000",
+      fxMarginPercent: "2.00",
+      appliedRate: "0.969000",
+      amountEurCents: STANDARD_EUR,
+      status: "pending",
+    });
+  });
+
+  it("checks a custom limit against the minimum, the step and the maximum", async () => {
+    const userId = await customer();
+    await expectCode(checkout(userId, 150_000), "LIMIT_BELOW_MINIMUM");
+    await expectCode(checkout(userId, 1_020_000), "LIMIT_NOT_A_STEP");
+    await expectCode(checkout(userId, 10_050_000), "LIMIT_ABOVE_MAXIMUM");
+    const custom = await checkout(userId, 750_000);
+    expect(custom).toMatchObject({ planId: null, amountEurCents: 72_675 }); // $750 × 0.969
+  });
+
+  it("a card payment grants the deposit's limit and tells the customer and the broker", async () => {
     const userId = await customer();
     const deposit = await payByCard(userId);
 
-    expect(deposit).toMatchObject({
-      amountEurCents: 135_000,
-      grantsBuyingPowerUsdCents: 1_000_000,
-    });
     expect(await depositRow(deposit.id)).toMatchObject({
       status: "succeeded",
       stripePaymentIntentId: fake.paymentIntentFor(deposit.id),
     });
-    expect(await account(userId)).toMatchObject({
-      grantedUsdCents: 1_000_000,
-      planVersionId: deposit.planVersionId,
-    });
-    expect(await txRows(deposit.id)).toMatchObject([{ kind: "payment", amountEurCents: 135_000 }]);
-    const [message] = await db
+    expect(await limitOf(userId)).toBe(STANDARD_USD);
+    expect(await txRows(deposit.id)).toMatchObject([
+      { kind: "payment", amountEurCents: STANDARD_EUR },
+    ]);
+    const messages = await db
       .select()
       .from(notifications)
-      .where(
-        and(
-          eq(notifications.userId, userId),
-          eq(notifications.template, "customer.deposit_succeeded"),
-        ),
-      );
-    expect(message?.recipient).toBe(`${userId}@demo.invalid`);
+      .where(sql`${notifications.payload}->>'depositId' = ${String(deposit.id)}`);
+    expect(messages.map((m) => [m.template, m.recipient]).sort()).toEqual([
+      ["broker.deposit_succeeded", "broker@demo.invalid"],
+      ["customer.deposit_succeeded", `${userId}@demo.invalid`],
+    ]);
+  });
+
+  it("a top-up adds to the limit, and the total stays within the maximum", async () => {
+    const userId = await customer();
+    await payByCard(userId, "standard");
+    const topUp = await payByCard(userId, 750_000);
+    expect(topUp.amountEurCents).toBe(72_675);
+    expect(await limitOf(userId)).toBe(1_750_000);
+    await expectCode(checkout(userId, 8_300_000), "LIMIT_ABOVE_MAXIMUM");
+  });
+
+  it("a dealer's deposit percentage and maximum override the site settings", async () => {
+    const userId = await customer();
+    await db.execute(sql`update customer_profiles
+      set deposit_percent_override = 5, max_limit_usd_cents_override = 20000000
+      where user_id = ${userId}`);
+    expect((await checkout(userId)).amountEurCents).toBe(48_450); // $500 × 0.969
+    expect((await checkout(userId, 15_000_000)).grantsLimitUsdCents).toBe(15_000_000);
   });
 
   it("a replayed event changes nothing (one inbox row, one payment, one grant)", async () => {
@@ -193,7 +240,7 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
     );
     expect(await txRows(deposit.id)).toHaveLength(1);
     expect(await grants(userId)).toHaveLength(1);
-    expect((await account(userId)).grantedUsdCents).toBe(1_000_000);
+    expect(await limitOf(userId)).toBe(STANDARD_USD);
   });
 
   it("an unpaid (bank transfer) checkout grants nothing until the money arrives", async () => {
@@ -206,12 +253,12 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
       status: "pending",
       paymentMethod: "bank_transfer",
     });
-    expect((await account(userId)).grantedUsdCents).toBe(0);
+    expect(await limitOf(userId)).toBe(0);
     await expectCode(checkout(userId, "pro"), "TRANSFER_PENDING");
 
     await send(fake.asyncPaymentSucceeded(sessionId, deposit.id));
     expect(await depositRow(deposit.id)).toMatchObject({ status: "succeeded" });
-    expect((await account(userId)).grantedUsdCents).toBe(1_000_000);
+    expect(await limitOf(userId)).toBe(STANDARD_USD);
   });
 
   it("events out of order (completed after async_payment_succeeded) grant once", async () => {
@@ -241,10 +288,10 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
 
     const refunds = (await txRows(deposit.id)).filter((t) => t.kind === "refund");
     expect(refunds).toMatchObject([
-      { origin: "platform", amountEurCents: 135_000, createdBy: userId },
+      { origin: "platform", amountEurCents: STANDARD_EUR, createdBy: userId },
     ]);
     expect(await depositRow(deposit.id)).toMatchObject({ status: "closed" });
-    expect(await account(userId)).toMatchObject({ grantedUsdCents: 0, planVersionId: null });
+    expect(await limitOf(userId)).toBe(0);
     const audits = await db
       .select()
       .from(auditLog)
@@ -252,21 +299,26 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
     expect(audits).toHaveLength(1);
   });
 
-  it("a refund made in the Stripe dashboard revokes the matching buying power", async () => {
+  it("a refund made in the Stripe dashboard revokes its share and alerts the broker", async () => {
     const userId = await customer();
     const deposit = await payByCard(userId);
     await send(
       fake.refundCreated({
         refundId: `re_${randomUUID()}`,
         paymentIntent: fake.paymentIntentFor(deposit.id),
-        amountEurCents: 13_500, // a tenth of €1,350 → $1,000
+        amountEurCents: 9_690, // a tenth of €969 → $1,000
       }),
     );
     expect((await txRows(deposit.id)).find((t) => t.kind === "refund")?.origin).toBe(
       "stripe_dashboard",
     );
-    expect((await account(userId)).grantedUsdCents).toBe(900_000);
+    expect(await limitOf(userId)).toBe(900_000);
     expect((await depositRow(deposit.id)).status).toBe("succeeded");
+    expect(
+      (await brokerAlerts("refund_from_stripe_dashboard")).some(
+        (n) => (n.payload as { depositId: number }).depositId === deposit.id,
+      ),
+    ).toBe(true);
   });
 
   it("reserves a refund before the provider responds, blocking competing deductions", async () => {
@@ -320,7 +372,7 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
       return refund(...args);
     });
     const action = { depositId: deposit.id, adminUserId: userId, idempotencyKey: randomUUID() };
-    const pending = refundDeposit(db, provider, { ...action, amountEurCents: 67_500 });
+    const pending = refundDeposit(db, provider, { ...action, amountEurCents: 48_450 });
     try {
       await started.promise;
       await deductDeposit(db, {
@@ -331,7 +383,7 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
       });
       expect(
         (await txRows(deposit.id)).find((row) => row.kind === "apply_to_purchase")?.amountEurCents,
-      ).toBe(67_500);
+      ).toBe(48_450);
     } finally {
       release.resolve();
       await pending;
@@ -339,7 +391,7 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
     }
     await send();
     expect(await remainingEurCents(db, deposit.id)).toBe(0);
-    expect((await account(userId)).grantedUsdCents).toBe(0);
+    expect(await limitOf(userId)).toBe(0);
   });
 
   it("keeps an uncertain refund reserved and retries the original amount with the same key", async () => {
@@ -361,8 +413,8 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
       await refundDeposit(db, provider, action);
       await refundDeposit(db, provider, action);
       expect(spy.mock.calls.map((call) => call.slice(1))).toEqual([
-        [135_000, action.idempotencyKey],
-        [135_000, action.idempotencyKey],
+        [STANDARD_EUR, action.idempotencyKey],
+        [STANDARD_EUR, action.idempotencyKey],
       ]);
     } finally {
       spy.mockRestore();
@@ -383,7 +435,7 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
       depositId: deposit.id,
       adminUserId: userId,
       idempotencyKey: randomUUID(),
-      amountEurCents: 13_500,
+      amountEurCents: 9_690,
     };
     const refund = provider.refund.bind(provider);
     const spy = vi.spyOn(provider, "refund").mockImplementationOnce(async (...args) => {
@@ -409,67 +461,18 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
       reason: "fee",
     });
     expect((await txRows(deposit.id)).find((row) => row.kind === "forfeit")?.amountEurCents).toBe(
-      121_500,
+      STANDARD_EUR - 9_690,
     );
     expect(await remainingEurCents(db, deposit.id)).toBe(0);
   });
 
-  it("refunds from /admin are blocked while a bid is active", async () => {
-    const userId = await customer();
-    const deposit = await payByCard(userId);
-    await db.execute(sql`
-      with v as (insert into vehicles(vin, make, model, year) values (null, 'Honda', 'Accord', 2003) returning id),
-           l as (insert into lots(source, external_lot_id, vehicle_id, status, sale_at)
-                 select 'copart', ${randomUUID()}, v.id, 'upcoming', now() + interval '2 days' from v returning id)
-      insert into bids(user_id, lot_id, max_bid_usd_cents, lot_snapshot, terms_version, idempotency_key)
-      select ${userId}, l.id, 500000, '{}', 'test', ${randomUUID()} from l`);
-
-    await expectCode(
-      refundDeposit(db, provider, {
-        depositId: deposit.id,
-        adminUserId: userId,
-        idempotencyKey: randomUUID(),
-      }),
-      "REFUND_BLOCKED",
-    );
-  });
-
-  it("a dispute revokes at once and a won dispute grants it back", async () => {
-    const userId = await customer();
-    const deposit = await payByCard(userId);
-    const disputeId = `dp_${randomUUID()}`;
-
-    await send(
-      fake.disputeCreated({
-        disputeId,
-        paymentIntent: fake.paymentIntentFor(deposit.id),
-        amountEurCents: 135_000,
-      }),
-    );
-    expect((await account(userId)).grantedUsdCents).toBe(0);
-    expect(await depositRow(deposit.id)).toMatchObject({ status: "closed" });
-    expect(await brokerAlerts("dispute_opened")).not.toHaveLength(0);
-
-    await send(fake.disputeClosed({ disputeId, won: true }));
-    expect(await account(userId)).toMatchObject({
-      grantedUsdCents: 1_000_000,
-      planVersionId: deposit.planVersionId,
-    });
-    expect(await depositRow(deposit.id)).toMatchObject({ status: "succeeded", closedAt: null });
-    expect((await txRows(deposit.id)).map((t) => t.kind).sort()).toEqual([
-      "dispute_opened",
-      "dispute_won",
-      "payment",
-    ]);
-  });
-
-  it("a forfeit revokes its share of buying power once per idempotency key", async () => {
+  it("a forfeit revokes its share of the limit once per idempotency key", async () => {
     const userId = await customer();
     const deposit = await payByCard(userId);
     const forfeit = {
       depositId: deposit.id,
       kind: "forfeit" as const,
-      amountEurCents: 13_500,
+      amountEurCents: 9_690,
       reason: "Copart late payment fee",
       adminUserId: userId,
       idempotencyKey: randomUUID(),
@@ -477,9 +480,13 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
     await deductDeposit(db, forfeit);
     await deductDeposit(db, forfeit);
 
-    expect((await account(userId)).grantedUsdCents).toBe(900_000);
+    expect(await limitOf(userId)).toBe(900_000);
     await expectCode(
-      deductDeposit(db, { ...forfeit, amountEurCents: 121_501, idempotencyKey: randomUUID() }),
+      deductDeposit(db, {
+        ...forfeit,
+        amountEurCents: STANDARD_EUR - 9_690 + 1,
+        idempotencyKey: randomUUID(),
+      }),
       "AMOUNT_TOO_HIGH",
     );
     // The default amount is everything left; the deposit then closes.
@@ -489,25 +496,7 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
       idempotencyKey: randomUUID(),
     });
     expect(await depositRow(deposit.id)).toMatchObject({ status: "closed" });
-    expect((await account(userId)).grantedUsdCents).toBe(0);
-  });
-
-  it("an upgrade charges the difference and grants the difference", async () => {
-    const userId = await customer();
-    const basic = await payByCard(userId, "basic");
-    await expectCode(checkout(userId, "basic"), "ALREADY_ON_PLAN");
-
-    const upgrade = await payByCard(userId, "pro");
-    expect(upgrade).toMatchObject({
-      amountEurCents: 450_000 - 135_000,
-      grantsBuyingPowerUsdCents: 5_000_000 - 1_000_000,
-      upgradesDepositId: basic.id,
-    });
-    expect(await account(userId)).toMatchObject({
-      grantedUsdCents: 5_000_000,
-      planVersionId: upgrade.planVersionId,
-    });
-    await expectCode(checkout(userId, "standard"), "NOT_AN_UPGRADE");
+    expect(await limitOf(userId)).toBe(0);
   });
 
   it("a new checkout replaces an unpaid one; if the old one is paid anyway it still grants", async () => {
@@ -519,7 +508,7 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
     expect(await depositRow(first.id)).toMatchObject({ status: "canceled" });
     await send(fake.checkoutCompleted(first.stripeCheckoutSessionId!, first.id, true));
     expect(await depositRow(first.id)).toMatchObject({ status: "succeeded" });
-    expect((await account(userId)).grantedUsdCents).toBe(1_000_000);
+    expect(await limitOf(userId)).toBe(STANDARD_USD);
     expect(
       (await brokerAlerts("payment_for_closed_checkout")).some(
         (n) => (n.payload as { depositId: number }).depositId === first.id,
@@ -528,71 +517,84 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
     expect(await depositRow(second.id)).toMatchObject({ status: "pending" });
   });
 
-  it("a refund request flags paid deposits and tells the broker", async () => {
+  it("a manual payment grants its limit once, however often it is submitted", async () => {
     const userId = await customer();
-    const deposit = await payByCard(userId);
-    expect(await requestRefund(db, userId)).toBe(1);
-    expect(await requestRefund(db, userId)).toBe(0);
-    expect((await depositRow(deposit.id)).refundRequestedAt).not.toBeNull();
-    const [message] = await db
-      .select()
-      .from(notifications)
-      .where(eq(notifications.template, "broker.refund_requested"));
-    expect(message).toMatchObject({ channel: "email", recipient: "broker@demo.invalid" });
+    const payment = {
+      userId,
+      limitUsdCents: 2_000_000,
+      amountEurCents: 193_800,
+      reference: "SEPA 2026-12-14 RK",
+      adminUserId: userId,
+      idempotencyKey: randomUUID(),
+    };
+    const id = await recordManualPayment(db, payment);
+    expect(await recordManualPayment(db, payment)).toBe(id);
+
+    expect(await depositRow(id)).toMatchObject({
+      status: "succeeded",
+      paymentMethod: "manual",
+      manualReference: "SEPA 2026-12-14 RK",
+      ecbRate: null,
+    });
+    expect(await txRows(id)).toMatchObject([{ kind: "payment", origin: "manual" }]);
+    expect(await limitOf(userId)).toBe(2_000_000);
+    await expectCode(
+      recordManualPayment(db, { ...payment, reference: " ", idempotencyKey: randomUUID() }),
+      "INVALID_MANUAL_PAYMENT",
+    );
   });
 
-  it("lists the open plans and summarises buying power and deposits for the account page", async () => {
+  it("a disputed card payment changes nothing here; support handles it by hand", async () => {
     const userId = await customer();
-    const other = await customer();
-    const [custom] = await db
-      .insert(plans)
-      .values({
-        code: `custom-${userId}`,
-        name: "Dealer",
-        isPublic: false,
-        assignedUserId: userId,
-        sortOrder: 40,
-      })
-      .returning();
-    await db.execute(
-      sql`insert into plan_versions(plan_id, version, deposit_eur_cents, buying_power_usd_cents, max_active_bids)
-          values (${custom!.id}, 1, 900000, 10000000, 20)`,
-    );
-    expect((await plansFor(db, null)).map((p) => p.code)).toEqual(["basic", "standard", "pro"]);
-    expect((await plansFor(db, other)).map((p) => p.code)).toEqual(["basic", "standard", "pro"]);
-    const mine = await plansFor(db, userId);
-    expect(mine.map((p) => p.code)).toEqual(["basic", "standard", "pro", `custom-${userId}`]);
-    expect(mine[0]).toMatchObject({
-      depositEurCents: 135_000,
-      buyingPowerUsdCents: 1_000_000,
-      maxActiveBids: 2,
-      isCustom: false,
-    });
-    expect(mine[3]!.isCustom).toBe(true);
+    const deposit = await payByCard(userId);
+    const dispute = {
+      id: `evt_${randomUUID()}`,
+      object: "event",
+      type: "charge.dispute.created",
+      data: {
+        object: { id: `dp_${randomUUID()}`, payment_intent: fake.paymentIntentFor(deposit.id) },
+      },
+    } as unknown as Stripe.Event;
+    await send(dispute);
+    expect(await limitOf(userId)).toBe(STANDARD_USD);
+    expect((await txRows(deposit.id)).map((t) => t.kind)).toEqual(["payment"]);
+  });
 
-    expect(await billingSummary(db, userId)).toMatchObject({
-      grantedUsdCents: 0,
-      availableUsdCents: 0,
-      plan: null,
+  it("summarises the presets, prices and the customer's limit for the pages", async () => {
+    const signedOut = await depositOffer(db, null);
+    expect(signedOut.presets.map((p) => [p.code, p.quote?.amountEurCents])).toEqual([
+      ["starter", 48_450],
+      ["standard", STANDARD_EUR],
+      ["pro", 242_250],
+    ]);
+    expect(signedOut).toMatchObject({
+      ecb: { date: "2026-01-02", usdToEur: "0.950000" },
+      terms: { percent: "10", fxMarginPercent: "2", minUsdCents: 200_000, maxUsdCents: 10_000_000 },
+      currentLimitUsdCents: 0,
+    });
+
+    const userId = await customer();
+    expect(await limitSummary(db, userId)).toMatchObject({
+      limitUsdCents: 0,
+      activeLotsCount: null,
       deposits: [],
+      awaitingTransfer: null,
     });
     await checkout(userId); // abandoned, replaced by the next one: not listed
     const paid = await payByCard(userId, "standard");
-    const summary = await billingSummary(db, userId);
-    expect(summary).toMatchObject({
-      grantedUsdCents: 3_000_000,
-      availableUsdCents: 3_000_000,
-      plan: { name: "Standard", maxActiveBids: 5 },
-    });
-    expect(summary.deposits).toHaveLength(1);
-    expect(summary.deposits[0]).toMatchObject({
-      id: paid.id,
-      status: "succeeded",
-      planName: "Standard",
-      isUpgrade: false,
-      amountEurCents: 270_000,
-      remainingEurCents: 270_000,
-    });
+    const summary = await limitSummary(db, userId);
+    expect(summary).toMatchObject({ limitUsdCents: STANDARD_USD, activeLotsCount: 5 });
+    expect(summary.deposits).toMatchObject([
+      {
+        id: paid.id,
+        status: "succeeded",
+        planName: "Standard",
+        amountEurCents: STANDARD_EUR,
+        remainingEurCents: STANDARD_EUR,
+        appliedRate: "0.969000",
+      },
+    ]);
+    expect((await depositOffer(db, userId)).currentLimitUsdCents).toBe(STANDARD_USD);
   });
 
   it("a bank transfer with no open transfer deposit alerts the broker", async () => {
@@ -601,7 +603,11 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
   });
 
   it("an event that fails keeps its error, is retried, and doesn't block later events", async () => {
-    const orphan = fake.disputeClosed({ disputeId: `dp_${randomUUID()}`, won: false });
+    const orphan = fake.refundCreated({
+      refundId: `re_${randomUUID()}`,
+      paymentIntent: "pi_unknown",
+      amountEurCents: 100,
+    });
     await storeStripeEvent(db, orphan);
     const userId = await customer();
     const deposit = await checkout(userId);
@@ -612,11 +618,11 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
 
     const result = await processStripeEvents(db);
     expect(result.failed.map((f) => f.id)).toEqual([orphan.id]);
-    expect((await account(userId)).grantedUsdCents).toBe(1_000_000);
+    expect(await limitOf(userId)).toBe(STANDARD_USD);
     const [row] = await db.select().from(stripeEvents).where(eq(stripeEvents.id, orphan.id));
     expect(row).toMatchObject({
       processedAt: null,
-      error: expect.stringContaining("never opened"),
+      error: expect.stringContaining("No deposit for payment"),
     });
     // Leave the inbox clean for later tests.
     await db.delete(stripeEvents).where(eq(stripeEvents.id, orphan.id));

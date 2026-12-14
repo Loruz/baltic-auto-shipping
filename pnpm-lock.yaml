@@ -23,15 +23,18 @@ importers:
       '@bas/auctions':
         specifier: workspace:*
         version: link:../../packages/auctions
-      '@bas/bidding':
+      '@bas/bidmanager':
         specifier: workspace:*
-        version: link:../../packages/bidding
+        version: link:../../packages/bidmanager
       '@bas/billing':
         specifier: workspace:*
         version: link:../../packages/billing
       '@bas/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@bas/customers':
+        specifier: workspace:*
+        version: link:../../packages/customers
       '@bas/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -138,9 +141,9 @@ importers:
       '@bas/auctions':
         specifier: workspace:*
         version: link:../../packages/auctions
-      '@bas/bidding':
+      '@bas/bidmanager':
         specifier: workspace:*
-        version: link:../../packages/bidding
+        version: link:../../packages/bidmanager
       '@bas/billing':
         specifier: workspace:*
         version: link:../../packages/billing
@@ -213,7 +216,7 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@types/node@24.19.4)(vite@8.3.8(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
 
-  packages/bidding:
+  packages/bidmanager:
     dependencies:
       '@bas/db':
         specifier: workspace:*
@@ -237,12 +240,18 @@ importers:
 
   packages/billing:
     dependencies:
+      '@bas/customers':
+        specifier: workspace:*
+        version: link:../customers
       '@bas/db':
         specifier: workspace:*
         version: link:../db
       '@bas/notifications':
         specifier: workspace:*
         version: link:../notifications
+      '@bas/pricing':
+        specifier: workspace:*
+        version: link:../pricing
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(kysely@0.29.9)(postgres@3.4.9)
@@ -290,6 +299,34 @@ importers:
       typescript-eslint:
         specifier: 8.74.0
         version: 8.74.0(eslint@10.15.0(jiti@2.7.0))(typescript@5.9.3)
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@24.19.4)(vite@8.3.8(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
+
+  packages/customers:
+    dependencies:
+      '@bas/db':
+        specifier: workspace:*
+        version: link:../db
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(kysely@0.29.9)(postgres@3.4.9)
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@bas/config':
+        specifier: workspace:*
+        version: link:../config
+      '@types/node':
+        specifier: 24.19.4
+        version: 24.19.4
+      eslint:
+        specifier: 10.15.0
+        version: 10.15.0(jiti@2.7.0)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
       vitest:
         specifier: 5.1.2
         version: 5.1.2(@types/node@24.19.4)(vite@8.3.8(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))

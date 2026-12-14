@@ -37,7 +37,7 @@ import {
 } from "@/lib/catalogue";
 import { fill, resolveLocale } from "@/lib/locale";
 import { formatDate, formatMoney } from "@/lib/money";
-import { getBillingSummary } from "@/server/billing";
+import { getLimitSummary } from "@/server/billing";
 import { getDb } from "@/server/db";
 import { getPricing } from "@/server/pricing";
 import { getSession } from "@/server/session";
@@ -139,10 +139,10 @@ export default async function LotPage({
   const now = new Date();
   const { db } = getDb();
   const session = await getSession();
-  const [vinRows, similar, billing, pricing] = await Promise.all([
+  const [vinRows, similar, limit, pricing] = await Promise.all([
     vinHistory(db, lot.vehicleId, lot.id),
     similarSales(db, v, { now, excludeLotId: lot.id }),
-    session ? getBillingSummary(session.user.id) : Promise.resolve(null),
+    session ? getLimitSummary(session.user.id) : Promise.resolve(null),
     getPricing(),
   ]);
 
@@ -157,6 +157,7 @@ export default async function LotPage({
   const cutoff = lot.saleAt ? biddingCutoff(lot.saleAt) : null;
   const left = cutoff ? cutoff.getTime() - now.getTime() : null;
   const tab = history === "vin" ? "vin" : "similar";
+  const hasLimit = limit !== null && limit.limitUsdCents > 0;
   const lotPath = `/${locale}/lot/${lot.source}/${encodeURIComponent(lot.externalLotId)}`;
   const makeQuery = parseCatalogueParams({ make: v.make ?? undefined });
   const money = (cents: number) => formatMoney(cents, "USD", locale);
@@ -477,11 +478,11 @@ export default async function LotPage({
 
               {open && (
                 <>
-                  {billing?.plan && (
+                  {hasLimit && (
                     <dl className="m-0 flex justify-between text-sm">
                       <dt className="text-ink-muted">{L.available}</dt>
                       <dd className="bas-num m-0 font-semibold">
-                        {money(billing.availableUsdCents)}
+                        {money(limit?.limitUsdCents ?? 0)}
                       </dd>
                     </dl>
                   )}
@@ -492,7 +493,7 @@ export default async function LotPage({
                     >
                       {L.signInToBid}
                     </Link>
-                  ) : !billing?.plan ? (
+                  ) : !hasLimit ? (
                     <>
                       <p className="m-0 text-sm">{L.buyPlan}</p>
                       <Link

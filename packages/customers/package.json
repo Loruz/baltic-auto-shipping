@@ -1,0 +1,27 @@
+{
+  "name": "@bas/customers",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./invoice-details": "./src/invoice-details.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@bas/db": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@bas/config": "workspace:*",
+    "@types/node": "24.19.4",
+    "eslint": "10.15.0",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}

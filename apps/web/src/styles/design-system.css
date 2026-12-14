@@ -426,9 +426,9 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Shared helpers */
+/* Shared helpers. The content container is at most 1440px wide, centred; the 24px gutters sit inside it. */
 .bas-wrap {
-  max-width: 1240px;
+  max-width: 1440px;
   margin: 0 auto;
   padding-inline: 24px;
 }

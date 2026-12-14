@@ -18,6 +18,8 @@ export const serverEnvSchema = z
     LOT_PROVIDER: z.enum(["apibara", "fixtures"]).default("fixtures"),
     KYC_PROVIDER: z.enum(["ondato", "fake"]).default("fake"),
     PAYMENT_PROVIDER: z.enum(["stripe", "fake"]).default("fake"),
+    /** Company VAT numbers (plan §4.2): the EU VIES service, or the offline stand-in. */
+    VIES_PROVIDER: z.enum(["vies", "fake"]).default("fake"),
     EMAIL_TRANSPORT: z.enum(["resend", "smtp"]).default("smtp"),
     TELEGRAM_TRANSPORT: z.enum(["bot", "log"]).default("log"),
 
@@ -62,6 +64,7 @@ export const serverEnvSchema = z
       ["LOT_PROVIDER", "fixtures"],
       ["KYC_PROVIDER", "fake"],
       ["PAYMENT_PROVIDER", "fake"],
+      ["VIES_PROVIDER", "fake"],
       ["EMAIL_TRANSPORT", "smtp"],
       ["TELEGRAM_TRANSPORT", "log"],
     ];

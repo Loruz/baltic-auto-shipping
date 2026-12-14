@@ -1,25 +1,23 @@
 /**
- * Outbox (plan §4.7, B8). Business code writes `notifications` rows; the `outbox.send` job sends them.
+ * Outbox (plan §4.8). Business code writes `notifications` rows; the `outbox.send` job sends them.
  */
 import type { notificationChannel } from "@bas/db/schema";
 
 export type NotificationChannel = (typeof notificationChannel.enumValues)[number];
 
 export const TEMPLATES = [
-  "broker.bid_new",
-  "broker.bid_raised",
-  "broker.bid_cancelled",
-  "broker.session_digest",
-  "broker.refund_requested",
+  // Plan v3 §4.8. Broker messages go to every recipient in site_settings.
+  "broker.deposit_succeeded",
+  "broker.car_won",
+  "broker.car_overdue",
+  "broker.access_request",
   "broker.alert",
-  "customer.outbid",
-  "customer.bid_cancelled_lot_gone",
-  "customer.sale_moved",
-  "customer.won",
-  "customer.lost",
-  "customer.not_placed",
+  // Customer emails link to the site; they never carry the BidManager login code (C9).
   "customer.deposit_succeeded",
+  "customer.bidding_ready",
+  "customer.car_won",
   "customer.refund_done",
+  "customer.access_granted",
 ] as const;
 export type TemplateKey = (typeof TEMPLATES)[number];
 

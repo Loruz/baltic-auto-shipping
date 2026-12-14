@@ -13,6 +13,7 @@ const realProviders = {
   APIBARA_API_KEY: "test-key",
   KYC_PROVIDER: "ondato",
   PAYMENT_PROVIDER: "stripe",
+  VIES_PROVIDER: "vies",
   EMAIL_TRANSPORT: "resend",
   TELEGRAM_TRANSPORT: "bot",
 };

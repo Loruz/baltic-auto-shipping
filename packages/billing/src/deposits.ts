@@ -1,66 +1,76 @@
 /**
- * Deposits and their money movements (plan §4.2, §4.5). Every function that changes a deposit also
- * writes the matching buying-power entry in the same transaction.
+ * Deposits and their money movements (plan §4.3, §4.6). Every function that changes a deposit also
+ * writes the matching limit entry in the same transaction.
  */
+import { assertReadyForDeposit } from "@bas/customers";
 import type { Db, Tx } from "@bas/db";
 import {
   auditLog,
-  bids,
-  buyingPowerAccounts,
-  buyingPowerEntries,
   customerProfiles,
   depositRefundRequests,
   depositTransactions,
   deposits,
-  planVersions,
   plans,
   user,
 } from "@bas/db/schema";
+import { readSettings } from "@bas/db/settings";
 import { queueBrokerMessage, queueCustomerMessage } from "@bas/notifications";
-import { and, desc, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { scaleCents } from "@bas/pricing";
+import { latestFxRate } from "@bas/pricing/server";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import {
+  checkLimitAmount,
+  DEPOSIT_SETTING_KEYS,
+  depositTerms,
+  quoteDeposit,
+  type DepositTerms,
+} from "./deposit-price.ts";
 import { BillingError } from "./errors.ts";
-import { buyingPowerFor, postEntry } from "./ledger.ts";
+import { limitFor, lockLimitAccount, postEntry } from "./ledger.ts";
 import type { PaymentEvent, PaymentProvider, TxOrigin } from "./types.ts";
 
 type Deposit = typeof deposits.$inferSelect;
 
-/** Bids that still hold buying power or wait for the broker (D2: refunds are blocked meanwhile). */
-const ACTIVE_BID_STATUSES = ["pending", "locked", "placed", "won_pending_approval"] as const;
-const UNPAID_WON_STATUSES = ["pending", "overdue"] as const;
+/* ───────────────────────────── Terms and checkout ───────────────────────────── */
 
-/* ───────────────────────────── Plans and checkout ───────────────────────────── */
+/** One customer's deposit terms: the site settings with their dealer overrides applied. */
+export async function termsForCustomer(db: Db | Tx, userId: string): Promise<DepositTerms> {
+  const [settings, [overrides]] = await Promise.all([
+    readSettings(db, DEPOSIT_SETTING_KEYS),
+    db
+      .select({
+        depositPercentOverride: customerProfiles.depositPercentOverride,
+        maxLimitUsdCentsOverride: customerProfiles.maxLimitUsdCentsOverride,
+      })
+      .from(customerProfiles)
+      .where(eq(customerProfiles.userId, userId)),
+  ]);
+  return depositTerms(settings, overrides ?? null);
+}
 
-/** The plan version in force now, if the plan is open to this user. */
-export async function currentPlanVersion(tx: Db | Tx, planId: number, userId: string) {
-  const [row] = await tx
-    .select({ version: planVersions })
-    .from(planVersions)
-    .innerJoin(plans, eq(plans.id, planVersions.planId))
-    .where(
-      and(
-        eq(plans.id, planId),
-        eq(plans.isActive, true),
-        or(eq(plans.isPublic, true), eq(plans.assignedUserId, userId)),
-        lte(planVersions.effectiveFrom, sql`now()`),
-        or(isNull(planVersions.effectiveTo), gt(planVersions.effectiveTo, sql`now()`)),
-      ),
-    )
-    .orderBy(desc(planVersions.version))
-    .limit(1);
-  return row?.version;
+/** A public, active preset, or null. */
+export async function activePreset(db: Db | Tx, planId: number) {
+  const [plan] = await db
+    .select()
+    .from(plans)
+    .where(and(eq(plans.id, planId), eq(plans.isActive, true), eq(plans.isPublic, true)));
+  return plan ?? null;
 }
 
 export interface StartCheckoutInput {
   userId: string;
-  planId: number;
+  /** A preset the customer picked; its limit is used. Leave out for a custom amount. */
+  planId?: number | null;
+  /** The limit to add, for a custom amount or a custom top-up. Ignored when planId is set. */
+  limitUsdCents?: number;
   successUrl: string;
   cancelUrl: string;
 }
 
 /**
- * Buys a plan, or upgrades to it (plan §4.2 steps 3–4): checks the customer, writes a `pending`
- * deposit and opens the provider's checkout. An upgrade charges the difference between the
- * customer's plan version and the new plan's current version.
+ * A first deposit or a top-up (plan §4.3 "Starting a payment"): checks the onboarding steps and
+ * the amount, fixes the price at today's ECB rate plus the margin, writes a `pending` deposit and
+ * opens the provider's checkout in EUR.
  */
 export async function startCheckout(
   db: Db,
@@ -68,95 +78,52 @@ export async function startCheckout(
   input: StartCheckoutInput,
 ): Promise<{ depositId: number; url: string }> {
   const prepared = await db.transaction(async (tx) => {
+    await assertReadyForDeposit(tx, input.userId);
     const [customer] = await tx
       .select({
         email: user.email,
         name: user.name,
-        emailVerified: user.emailVerified,
-        kycApprovedAt: customerProfiles.kycApprovedAt,
         stripeCustomerId: customerProfiles.stripeCustomerId,
       })
       .from(user)
       .innerJoin(customerProfiles, eq(customerProfiles.userId, user.id))
       .where(eq(user.id, input.userId));
     if (!customer) throw new Error(`No customer profile for user ${input.userId}`);
-    if (!customer.emailVerified) throw new BillingError("EMAIL_NOT_VERIFIED");
-    if (!customer.kycApprovedAt) throw new BillingError("KYC_REQUIRED");
 
-    const target = await currentPlanVersion(tx, input.planId, input.userId);
-    if (!target) throw new BillingError("PLAN_NOT_AVAILABLE");
+    const preset = input.planId ? await activePreset(tx, input.planId) : null;
+    if (input.planId && !preset) throw new BillingError("PLAN_NOT_AVAILABLE");
+    const limitUsdCents = preset?.limitUsdCents ?? input.limitUsdCents ?? 0;
 
     // Locking the account serialises checkouts of one customer.
-    const [account] = await tx
-      .select()
-      .from(buyingPowerAccounts)
-      .where(eq(buyingPowerAccounts.userId, input.userId))
-      .for("update");
-    if (!account) throw new Error(`No buying-power account for user ${input.userId}`);
+    const account = await lockLimitAccount(tx, input.userId);
+    const terms = await termsForCustomer(tx, input.userId);
+    const problem = checkLimitAmount(limitUsdCents, account.grantedUsdCents, terms, {
+      preset: preset !== null,
+    });
+    if (problem) throw new BillingError(problem);
+    const ecb = await latestFxRate(tx);
+    if (!ecb) throw new BillingError("NO_EXCHANGE_RATE");
+    const quote = quoteDeposit(limitUsdCents, terms, { date: ecb.date, usdToEur: ecb.usdToEur });
 
-    let amountEurCents = target.depositEurCents;
-    let grantsBuyingPowerUsdCents = target.buyingPowerUsdCents;
-    let upgradesDepositId: number | null = null;
-    if (account.planVersionId !== null) {
-      const [current] = await tx
-        .select()
-        .from(planVersions)
-        .where(eq(planVersions.id, account.planVersionId));
-      if (!current) throw new Error(`Plan version ${account.planVersionId} not found`);
-      if (current.planId === target.planId) throw new BillingError("ALREADY_ON_PLAN");
-      amountEurCents -= current.depositEurCents;
-      grantsBuyingPowerUsdCents -= current.buyingPowerUsdCents;
-      if (amountEurCents <= 0 || grantsBuyingPowerUsdCents <= 0) {
-        throw new BillingError("NOT_AN_UPGRADE");
-      }
-      const [latest] = await tx
-        .select({ id: deposits.id })
-        .from(deposits)
-        .where(and(eq(deposits.userId, input.userId), eq(deposits.status, "succeeded")))
-        .orderBy(desc(deposits.succeededAt))
-        .limit(1);
-      upgradesDepositId = latest?.id ?? null;
-    }
-
-    // An earlier unpaid checkout is replaced. A bank transfer already promised is not.
-    const stale = await tx
-      .select({
-        id: deposits.id,
-        sessionId: deposits.stripeCheckoutSessionId,
-        method: deposits.paymentMethod,
-      })
-      .from(deposits)
-      .where(and(eq(deposits.userId, input.userId), eq(deposits.status, "pending")));
-    if (stale.some((d) => d.method === "bank_transfer")) {
-      throw new BillingError("TRANSFER_PENDING");
-    }
-    if (stale.length > 0) {
-      await tx
-        .update(deposits)
-        .set({ status: "canceled", updatedAt: sql`now()` })
-        .where(
-          inArray(
-            deposits.id,
-            stale.map((d) => d.id),
-          ),
-        );
-    }
-
+    const stale = await replacePendingCheckouts(tx, input.userId);
     const [deposit] = await tx
       .insert(deposits)
       .values({
         userId: input.userId,
-        planVersionId: target.id,
-        upgradesDepositId,
-        amountEurCents,
-        grantsBuyingPowerUsdCents,
+        planId: preset?.id ?? null,
+        grantsLimitUsdCents: quote.limitUsdCents,
+        depositUsdCents: quote.depositUsdCents,
+        ecbRate: quote.ecbRate,
+        fxMarginPercent: quote.fxMarginPercent,
+        appliedRate: quote.appliedRate,
+        amountEurCents: quote.amountEurCents,
       })
       .returning({ id: deposits.id });
     return {
       depositId: deposit!.id,
-      amountEurCents,
+      amountEurCents: quote.amountEurCents,
       customer,
-      staleSessions: stale.flatMap((d) => (d.sessionId ? [d.sessionId] : [])),
+      staleSessions: stale,
     };
   });
 
@@ -177,6 +144,34 @@ export async function startCheckout(
     .set({ stripeCheckoutSessionId: session.sessionId, updatedAt: sql`now()` })
     .where(eq(deposits.id, prepared.depositId));
   return { depositId: prepared.depositId, url: session.url };
+}
+
+/**
+ * An earlier unpaid checkout is replaced by the new one; a bank transfer already promised is not.
+ * Returns the replaced checkout sessions, to expire at the provider.
+ */
+async function replacePendingCheckouts(tx: Tx, userId: string): Promise<string[]> {
+  const stale = await tx
+    .select({
+      id: deposits.id,
+      sessionId: deposits.stripeCheckoutSessionId,
+      method: deposits.paymentMethod,
+    })
+    .from(deposits)
+    .where(and(eq(deposits.userId, userId), eq(deposits.status, "pending")));
+  if (stale.some((d) => d.method === "bank_transfer")) throw new BillingError("TRANSFER_PENDING");
+  if (stale.length > 0) {
+    await tx
+      .update(deposits)
+      .set({ status: "canceled", updatedAt: sql`now()` })
+      .where(
+        inArray(
+          deposits.id,
+          stale.map((d) => d.id),
+        ),
+      );
+  }
+  return stale.flatMap((d) => (d.sessionId ? [d.sessionId] : []));
 }
 
 async function ensureProviderCustomer(
@@ -239,10 +234,6 @@ export async function applyPaymentEvent(tx: Tx, event: PaymentEvent): Promise<vo
         paymentObjectId: event.paymentObjectId,
       });
       return;
-    case "dispute.opened":
-      return openDispute(tx, event);
-    case "dispute.closed":
-      return closeDispute(tx, event);
     case "transfer.funded":
       return checkTransferMatched(tx, event);
   }
@@ -278,18 +269,8 @@ async function markPaid(tx: Tx, event: Extract<PaymentEvent, { type: "deposit.pa
       stripeObjectId: event.paymentObjectId,
     })
     .onConflictDoNothing();
-  // Money arrived, so buying power is granted even for a checkout that was replaced meanwhile.
-  await postEntry(tx, {
-    userId: deposit.userId,
-    kind: "grant",
-    amountUsdCents: deposit.grantsBuyingPowerUsdCents,
-    actorType: "stripe",
-    depositId: deposit.id,
-    idempotencyKey: `deposit:${deposit.id}:grant`,
-  });
-
-  // Sets the customer's plan to the one of their latest paid deposit.
-  await refreshDepositStatus(tx, deposit);
+  // Money arrived, so the limit is granted even for a checkout that was replaced meanwhile.
+  await grantDeposit(tx, deposit, { actorType: "stripe" });
   if (deposit.status !== "pending") {
     await queueBrokerMessage(tx, "broker.alert", {
       alert: "payment_for_closed_checkout",
@@ -298,11 +279,29 @@ async function markPaid(tx: Tx, event: Extract<PaymentEvent, { type: "deposit.pa
       amountEurCents: deposit.amountEurCents,
     });
   }
-  await queueCustomerMessage(tx, deposit.userId, "customer.deposit_succeeded", {
+}
+
+/** Grants a paid deposit's limit once and tells the customer and the broker. */
+async function grantDeposit(
+  tx: Tx,
+  deposit: Deposit,
+  actor: { actorType: "stripe" | "admin"; actorId?: string },
+) {
+  await postEntry(tx, {
+    userId: deposit.userId,
+    kind: "grant",
+    amountUsdCents: deposit.grantsLimitUsdCents,
+    ...actor,
+    depositId: deposit.id,
+    idempotencyKey: `deposit:${deposit.id}:grant`,
+  });
+  const message = {
     depositId: deposit.id,
     amountEurCents: deposit.amountEurCents,
-    buyingPowerUsdCents: deposit.grantsBuyingPowerUsdCents,
-  });
+    limitUsdCents: deposit.grantsLimitUsdCents,
+  };
+  await queueCustomerMessage(tx, deposit.userId, "customer.deposit_succeeded", message);
+  await queueBrokerMessage(tx, "broker.deposit_succeeded", { ...message, userId: deposit.userId });
 }
 
 async function depositForPayment(tx: Tx, paymentObjectId: string): Promise<Deposit> {
@@ -324,8 +323,8 @@ export interface RecordRefundInput {
 }
 
 /**
- * Records a refund once, keyed by the refund ID, and revokes its buying power. Both the /admin
- * refund and the webhook call this; whichever comes second changes nothing. Returns true if new.
+ * Records a refund once, keyed by the refund ID, and revokes its limit. Both the /admin refund and
+ * the webhook call this; whichever comes second changes nothing. Returns true if new.
  */
 export async function recordRefund(tx: Tx, input: RecordRefundInput): Promise<boolean> {
   const deposit = await depositForPayment(tx, input.paymentObjectId);
@@ -359,7 +358,7 @@ export async function recordRefund(tx: Tx, input: RecordRefundInput): Promise<bo
   await postEntry(tx, {
     userId: deposit.userId,
     kind: "revoke",
-    amountUsdCents: buyingPowerFor(input.amountEurCents, deposit),
+    amountUsdCents: limitFor(input.amountEurCents, deposit),
     actorType: input.createdBy ? "admin" : "stripe",
     actorId: input.createdBy,
     depositId: deposit.id,
@@ -370,87 +369,16 @@ export async function recordRefund(tx: Tx, input: RecordRefundInput): Promise<bo
     depositId: deposit.id,
     amountEurCents: input.amountEurCents,
   });
-  return true;
-}
-
-async function openDispute(tx: Tx, event: Extract<PaymentEvent, { type: "dispute.opened" }>) {
-  const deposit = await depositForPayment(tx, event.paymentObjectId);
-  const [row] = await tx
-    .insert(depositTransactions)
-    .values({
+  // Money left in the Stripe dashboard before support lowered BidManager (plan §4.6).
+  if (input.origin === "stripe_dashboard") {
+    await queueBrokerMessage(tx, "broker.alert", {
+      alert: "refund_from_stripe_dashboard",
       depositId: deposit.id,
-      kind: "dispute_opened",
-      origin: "stripe_dashboard",
-      amountEurCents: event.amountEurCents,
-      stripeObjectId: event.disputeObjectId,
-    })
-    .onConflictDoNothing()
-    .returning({ id: depositTransactions.id });
-  if (!row) return;
-
-  await postEntry(tx, {
-    userId: deposit.userId,
-    kind: "revoke",
-    amountUsdCents: buyingPowerFor(event.amountEurCents, deposit),
-    actorType: "stripe",
-    depositId: deposit.id,
-    reason: "dispute opened",
-    idempotencyKey: `deposit-tx:${row.id}`,
-  });
-  await refreshDepositStatus(tx, deposit);
-  await queueBrokerMessage(tx, "broker.alert", {
-    alert: "dispute_opened",
-    depositId: deposit.id,
-    userId: deposit.userId,
-    amountEurCents: event.amountEurCents,
-  });
-}
-
-async function closeDispute(tx: Tx, event: Extract<PaymentEvent, { type: "dispute.closed" }>) {
-  const [opened] = await tx
-    .select()
-    .from(depositTransactions)
-    .where(
-      and(
-        eq(depositTransactions.stripeObjectId, event.disputeObjectId),
-        eq(depositTransactions.kind, "dispute_opened"),
-      ),
-    );
-  // The opening event hasn't been processed yet; this event is retried.
-  if (!opened) throw new Error(`Dispute ${event.disputeObjectId} was never opened`);
-  const deposit = await lockDeposit(tx, eq(deposits.id, opened.depositId));
-  if (!deposit) throw new Error(`Deposit ${opened.depositId} not found`);
-
-  const [row] = await tx
-    .insert(depositTransactions)
-    .values({
-      depositId: deposit.id,
-      kind: event.won ? "dispute_won" : "dispute_lost",
-      origin: "stripe_dashboard",
-      amountEurCents: opened.amountEurCents,
-      stripeObjectId: event.disputeObjectId,
-    })
-    .onConflictDoNothing()
-    .returning({ id: depositTransactions.id });
-  if (!row || !event.won) return;
-
-  // The opening revoke may have been capped (or skipped at zero). Restore exactly what it took.
-  const [revoked] = await tx
-    .select({ amountUsdCents: buyingPowerEntries.amountUsdCents })
-    .from(buyingPowerEntries)
-    .where(eq(buyingPowerEntries.idempotencyKey, `deposit-tx:${opened.id}`));
-  if (revoked) {
-    await postEntry(tx, {
       userId: deposit.userId,
-      kind: "grant",
-      amountUsdCents: revoked.amountUsdCents,
-      actorType: "stripe",
-      depositId: deposit.id,
-      reason: "dispute won",
-      idempotencyKey: `deposit-tx:${row.id}`,
+      amountEurCents: input.amountEurCents,
     });
   }
-  await refreshDepositStatus(tx, deposit);
+  return true;
 }
 
 /** Money that arrived by bank transfer with no open transfer deposit is for staff to resolve. */
@@ -480,10 +408,7 @@ async function checkTransferMatched(
 
 /* ───────────────────────────── Remaining amount and closing ───────────────────────────── */
 
-/**
- * What is left of a deposit (plan §4.5): payment − refunds − forfeits − applied − disputes not won.
- * An open dispute counts as taken until it is won.
- */
+/** What is left of a deposit (plan §4.3): payment − refunds − forfeits − applied. */
 export async function remainingEurCents(tx: Db | Tx, depositId: number): Promise<number> {
   const rows = await tx
     .select({
@@ -494,29 +419,14 @@ export async function remainingEurCents(tx: Db | Tx, depositId: number): Promise
     .where(eq(depositTransactions.depositId, depositId))
     .groupBy(depositTransactions.kind);
   const sum = (kind: string) => Number(rows.find((r) => r.kind === kind)?.total ?? 0);
-  return (
-    sum("payment") -
-    sum("refund") -
-    sum("forfeit") -
-    sum("apply_to_purchase") -
-    sum("dispute_opened") +
-    sum("dispute_won")
-  );
+  return sum("payment") - sum("refund") - sum("forfeit") - sum("apply_to_purchase");
 }
 
-/**
- * Closes a paid deposit with nothing left, or reopens it (a won dispute). When the customer has no
- * paid deposit left, they no longer hold a plan.
- */
+/** Closes a paid deposit with nothing left. */
 async function refreshDepositStatus(tx: Tx, deposit: Deposit) {
-  // Serialize the plan lookup with other deposits even when no ledger entry was needed.
-  await tx
-    .select({ userId: buyingPowerAccounts.userId })
-    .from(buyingPowerAccounts)
-    .where(eq(buyingPowerAccounts.userId, deposit.userId))
-    .for("update");
-  const remaining = await remainingEurCents(tx, deposit.id);
-  const closed = remaining <= 0;
+  // Serialise with the customer's other money movements even when no ledger entry was needed.
+  await lockLimitAccount(tx, deposit.userId);
+  const closed = (await remainingEurCents(tx, deposit.id)) <= 0;
   await tx
     .update(deposits)
     .set({
@@ -525,62 +435,9 @@ async function refreshDepositStatus(tx: Tx, deposit: Deposit) {
       updatedAt: sql`now()`,
     })
     .where(eq(deposits.id, deposit.id));
-
-  const [open] = await tx
-    .select({ planVersionId: deposits.planVersionId })
-    .from(deposits)
-    .where(and(eq(deposits.userId, deposit.userId), eq(deposits.status, "succeeded")))
-    .orderBy(desc(deposits.succeededAt))
-    .limit(1);
-  await tx
-    .update(buyingPowerAccounts)
-    .set({ planVersionId: open?.planVersionId ?? null, updatedAt: sql`now()` })
-    .where(eq(buyingPowerAccounts.userId, deposit.userId));
 }
 
-/* ───────────────────────────── Customer and staff actions ───────────────────────────── */
-
-/** The customer's "Request refund" button: flags their paid deposits and tells the broker. */
-export async function requestRefund(db: Db, userId: string): Promise<number> {
-  return db.transaction(async (tx) => {
-    const flagged = await tx
-      .update(deposits)
-      .set({ refundRequestedAt: sql`now()`, updatedAt: sql`now()` })
-      .where(
-        and(
-          eq(deposits.userId, userId),
-          eq(deposits.status, "succeeded"),
-          isNull(deposits.refundRequestedAt),
-        ),
-      )
-      .returning({ id: deposits.id });
-    if (flagged.length > 0) {
-      await queueBrokerMessage(tx, "broker.refund_requested", {
-        userId,
-        depositIds: flagged.map((d) => d.id),
-      });
-    }
-    return flagged.length;
-  });
-}
-
-/** D2 default: no refund while bids hold buying power or a won car is unpaid. */
-export async function hasOpenBids(tx: Db | Tx, userId: string): Promise<boolean> {
-  const [row] = await tx
-    .select({ id: bids.id })
-    .from(bids)
-    .where(
-      and(
-        eq(bids.userId, userId),
-        or(
-          inArray(bids.status, [...ACTIVE_BID_STATUSES]),
-          and(eq(bids.status, "won"), inArray(bids.paymentStatus, [...UNPAID_WON_STATUSES])),
-        ),
-      ),
-    )
-    .limit(1);
-  return row !== undefined;
-}
+/* ───────────────────────────── Staff actions ───────────────────────────── */
 
 async function checkDeduction(tx: Tx, depositId: number, amountEurCents: number | undefined) {
   const deposit = await lockDeposit(tx, eq(deposits.id, depositId));
@@ -615,9 +472,13 @@ export interface StaffDepositAction {
 }
 
 /**
- * Reserve the amount under the deposit lock before calling the provider. An uncertain provider
- * failure keeps the reservation: retry the same key, never release money that may have refunded.
- * Both the response and the webhook reconcile the reservation and record the refund atomically.
+ * Refunds a Stripe deposit from /admin. The amount is reserved under the deposit lock before the
+ * provider is called. An uncertain provider failure keeps the reservation: retry the same key,
+ * never release money that may have refunded. Both the response and the webhook reconcile the
+ * reservation and record the refund atomically.
+ *
+ * The won-car check and the wait for BidManager to confirm (plan §4.6) join this flow with the
+ * BidManager integration.
  */
 export async function refundDeposit(
   db: Db,
@@ -642,7 +503,6 @@ export async function refundDeposit(
       return { deposit, amount: existing.amountEurCents, adminUserId: existing.createdBy };
     }
     const checked = await checkDeduction(tx, input.depositId, input.amountEurCents);
-    if (await hasOpenBids(tx, checked.deposit.userId)) throw new BillingError("REFUND_BLOCKED");
     if (!deposit.stripePaymentIntentId) throw new Error(`Deposit ${deposit.id} has no payment`);
     await tx.insert(depositRefundRequests).values({
       idempotencyKey: input.idempotencyKey,
@@ -707,7 +567,7 @@ export async function deductDeposit(
     await postEntry(tx, {
       userId: deposit.userId,
       kind: "revoke",
-      amountUsdCents: buyingPowerFor(amount, deposit),
+      amountUsdCents: limitFor(amount, deposit),
       actorType: "admin",
       actorId: input.adminUserId,
       depositId: deposit.id,
@@ -719,6 +579,77 @@ export async function deductDeposit(
       amountEurCents: amount,
       reason: input.reason,
     });
+  });
+}
+
+export interface ManualPaymentInput {
+  userId: string;
+  /** The bidding limit this payment buys (USD). */
+  limitUsdCents: number;
+  /** What the customer actually paid (EUR). */
+  amountEurCents: number;
+  /** Bank reference or receipt number. */
+  reference: string;
+  adminUserId: string;
+  /** From the admin form, so a double click records one payment. */
+  idempotencyKey: string;
+}
+
+/**
+ * Money received outside Stripe, recorded by an admin (plan §4.3 "Manual payment"): a `succeeded`
+ * deposit with `payment_method = manual` that grants its limit at once. Returns the deposit ID.
+ */
+export async function recordManualPayment(db: Db, input: ManualPaymentInput): Promise<number> {
+  const reference = input.reference.trim();
+  const amounts = [input.limitUsdCents, input.amountEurCents];
+  if (!reference || amounts.some((n) => !Number.isSafeInteger(n) || n <= 0)) {
+    throw new BillingError("INVALID_MANUAL_PAYMENT");
+  }
+  return db.transaction(async (tx) => {
+    const account = await lockLimitAccount(tx, input.userId);
+    const terms = await termsForCustomer(tx, input.userId);
+    if (account.grantedUsdCents + input.limitUsdCents > terms.maxUsdCents) {
+      throw new BillingError("LIMIT_ABOVE_MAXIMUM");
+    }
+    const [created] = await tx
+      .insert(deposits)
+      .values({
+        userId: input.userId,
+        grantsLimitUsdCents: input.limitUsdCents,
+        depositUsdCents: scaleCents(input.limitUsdCents, terms.percent, 100),
+        amountEurCents: input.amountEurCents,
+        status: "succeeded",
+        paymentMethod: "manual",
+        manualReference: reference,
+        idempotencyKey: input.idempotencyKey,
+        recordedBy: input.adminUserId,
+        succeededAt: sql`now()`,
+      })
+      .onConflictDoNothing({ target: deposits.idempotencyKey })
+      .returning();
+    if (!created) {
+      const [existing] = await tx
+        .select({ id: deposits.id })
+        .from(deposits)
+        .where(eq(deposits.idempotencyKey, input.idempotencyKey));
+      return existing!.id;
+    }
+    await tx.insert(depositTransactions).values({
+      depositId: created.id,
+      kind: "payment",
+      origin: "manual",
+      amountEurCents: input.amountEurCents,
+      idempotencyKey: `${input.idempotencyKey}:payment`,
+      reason: reference,
+      createdBy: input.adminUserId,
+    });
+    await grantDeposit(tx, created, { actorType: "admin", actorId: input.adminUserId });
+    await audit(tx, input.adminUserId, "deposit.manual_payment", created.id, {
+      limitUsdCents: input.limitUsdCents,
+      amountEurCents: input.amountEurCents,
+      reference,
+    });
+    return created.id;
   });
 }
 

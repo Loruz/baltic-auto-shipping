@@ -66,10 +66,10 @@ describe.skipIf(!baseUrl)("auth against Postgres", () => {
     });
     expect(profile?.locale).toBe("lt");
 
-    const account = await db.query.buyingPowerAccounts.findFirst({
+    const account = await db.query.limitAccounts.findFirst({
       where: (a, { eq }) => eq(a.userId, user.id),
     });
-    expect(account).toMatchObject({ grantedUsdCents: 0, reservedUsdCents: 0, consumedUsdCents: 0 });
+    expect(account).toMatchObject({ grantedUsdCents: 0 });
 
     // The confirmation email goes out after the commit.
     await vi.waitFor(() =>

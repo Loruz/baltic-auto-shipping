@@ -1,36 +1,25 @@
 /**
- * Car auction platform — PostgreSQL schema (Drizzle ORM), DRAFT v2.2 (2026-11-21)
+ * Car auction platform — PostgreSQL schema (Drizzle ORM), plan v3 (2026-12-11).
  *
- * Scope follows the decision log in ../IMPLEMENTATION-PLAN.md:
- *  - Assisted bidding: customers set a max bid, the broker places it manually.
- *  - Plan = refundable deposit → buying power. Stripe card + bank transfer.
- *  - Nothing after a win lives on the platform (no orders/shipping/invoices).
+ * Scope follows the decision log in docs/IMPLEMENTATION-PLAN.md:
+ *  - C1: customers bid live themselves in BidManager; no bids are placed on our site.
+ *  - C2/C3: a deposit is 10% of a bidding limit the customer picks. Limits are USD; the deposit is
+ *    charged in EUR at the ECB rate plus a margin, fixed on the deposit.
+ *  - C6: won cars (from BidManager invoices) hold the limit until the broker marks them settled.
+ *  - C7: refunds, limit decreases and chargebacks go through support.
+ *  - C8: invoice details live on the customer profile and lock after the first invoice.
  *  - Own copy of every lot (active + sold) synced from the data provider (apibara).
- *  - B14: buying power, bids and plan limits are USD. Deposits are charged in EUR at a
- *    fixed price per plan version (no exchange rate in any bid check). Other EUR:
- *    the landed-cost calculator (quotes, fixed fees in EUR, fx_rates).
- *
- * v2 changes (review 2026-11-21): USD-only money columns (`*_usd_cents`, currency
- * columns removed); no stored landed price on lots (A2); `lots.export_status_override`;
- * missing foreign keys added; admin idempotency key on deposit_transactions;
- * `deposits.refund_requested_at`. v2.1: B15 image columns (removed in v2.2).
- * v2.2: deposits charged in EUR (B14 revised): `plan_versions.deposit_eur_cents`,
- * `deposits.amount_eur_cents`, `deposit_transactions.amount_eur_cents`; `lots.stored_images` / `images_stored_at` removed (B15: links only).
  *
  * Conventions
  *  - Money: integer cents in bigint columns. Column name says the currency
- *    (`_usd_cents`, `_eur_cents`); generic `amount_cents` exists only where a
- *    `currency` column sits next to it. Never floats.
+ *    (`_usd_cents`, `_eur_cents`). Never floats. Exchange rates are numeric.
  *  - Timestamps: timestamptz, stored in UTC.
  *  - Auth tables follow Better Auth's Drizzle schema (core + admin + twoFactor
  *    plugins). Configure the admin plugin with `defaultRole: "customer"` and
- *    `adminRoles: ["admin"]`. At Milestone 1 regenerate them with
- *    `npx auth@<better-auth version> generate`: the CLI output wins for auth tables, but keep
- *    `user_role_chk` and the `customer` default.
+ *    `adminRoles: ["admin"]`. Keep `user_role_chk` and the `customer` default.
  *  - Domain tables use bigint identity PKs; auth tables use text PKs (Better Auth).
  */
 import { sql } from "drizzle-orm";
-import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import {
   bigint,
   boolean,
@@ -104,10 +93,14 @@ export const kycStatus = pgEnum("kyc_status", [
   "abandoned",
 ]);
 
-export const paymentMethod = pgEnum("payment_method", ["card", "bank_transfer"]);
+export const paymentMethod = pgEnum("payment_method", [
+  "card",
+  "bank_transfer",
+  "manual", // recorded by staff: money received outside Stripe (plan §4.3)
+]);
 export const depositStatus = pgEnum("deposit_status", [
   "pending", // checkout started / bank transfer awaited
-  "succeeded", // money confirmed by webhook → buying power granted
+  "succeeded", // money confirmed → limit granted
   "failed",
   "canceled",
   "closed", // nothing left: fully refunded / forfeited / applied
@@ -115,43 +108,23 @@ export const depositStatus = pgEnum("deposit_status", [
 export const depositTxKind = pgEnum("deposit_tx_kind", [
   "payment",
   "refund",
-  "forfeit", // kept to cover auction penalty (admin panel only — no Stripe event)
+  "forfeit", // kept to cover an auction penalty (admin panel only — no Stripe event)
   "apply_to_purchase", // credited toward a car price (admin panel only)
-  "dispute_opened",
-  "dispute_won",
-  "dispute_lost",
 ]);
-export const txOrigin = pgEnum("tx_origin", ["platform", "stripe_dashboard", "system"]);
-export const buyingPowerEntryKind = pgEnum("buying_power_entry_kind", [
-  // Effect on buying_power_accounts totals (see plan §4.5 "Ledger rules"):
-  "grant", // +granted  (deposit succeeded, dispute won)
-  "revoke", // −granted  (refund / dispute / forfeit / apply; capped at current granted)
-  "reserve", // +reserved (bid placed or raised)
-  "release", // −reserved (bid cancelled / outbid / lost / not placed; unused part of a win)
-  "consume", // −reserved +consumed (bid won)
-  "restore", // −consumed (car paid, or forfeited/applied — the car is closed either way)
-  "adjust_up", // +granted  (staff correction, reason required)
+export const txOrigin = pgEnum("tx_origin", [
+  "platform",
+  "stripe_dashboard",
+  "manual", // staff recorded money moved outside Stripe
+  "system",
+]);
+export const limitEntryKind = pgEnum("limit_entry_kind", [
+  // Effect on limit_accounts.granted (plan §4.3 "Ledger"):
+  "grant", // +granted (deposit succeeded)
+  "revoke", // −granted (refund / forfeit / apply; capped at current granted)
+  "adjust_up", // +granted (staff correction, reason required)
   "adjust_down", // −granted (staff correction, reason required; capped at current granted)
 ]);
 
-export const bidStatus = pgEnum("bid_status", [
-  "pending", // accepted, can be raised/cancelled until cutoff
-  "locked", // cutoff passed, waiting for broker
-  "placed", // broker entered it on Copart/IAAI
-  "won_pending_approval", // On Approval / minimum bid — seller deciding
-  "won",
-  "lost",
-  "not_placed", // broker couldn't place (lot gone, error) — power released
-  "cancelled", // by customer before cutoff, or system (lot sold/removed)
-  "outbid", // displaced internally by another customer's higher max bid
-]);
-export const bidPaymentStatus = pgEnum("bid_payment_status", [
-  "not_required",
-  "pending",
-  "paid",
-  "overdue",
-  "forfeited",
-]);
 export const actorType = pgEnum("actor_type", [
   "customer",
   "operator",
@@ -267,33 +240,60 @@ export const twoFactor = pgTable(
 
 /* ───────────────────────────── Customers ───────────────────────────── */
 
-export const customerProfiles = pgTable("customer_profiles", {
-  userId: text("user_id")
-    .primaryKey()
-    .references(() => user.id, { onDelete: "cascade" }),
-  type: customerType("type").notNull().default("individual"),
-  firstName: text("first_name"),
-  lastName: text("last_name"),
-  companyName: text("company_name"),
-  companyCode: text("company_code"),
-  vatNumber: text("vat_number"),
-  vatVerifiedAt: ts("vat_verified_at"), // VIES
-  country: char("country", { length: 2 }),
-  city: text("city"),
-  address: text("address"),
-  phone: text("phone"),
-  phoneVerifiedAt: ts("phone_verified_at"),
-  locale: text("locale").notNull().default("lt"),
-  stripeCustomerId: text("stripe_customer_id").unique(), // needed for bank-transfer virtual IBAN
-  /** Set by webhook when the latest KYC check is approved; cleared on decline/expiry. */
-  kycApprovedAt: ts("kyc_approved_at"),
-  /** Broker can block bidding (e.g. unpaid car) independently of auth bans. */
-  biddingBlockedAt: ts("bidding_blocked_at"),
-  biddingBlockedReason: text("bidding_blocked_reason"),
-  brokerNotes: text("broker_notes"),
-  createdAt: createdAt(),
-  updatedAt: updatedAt(),
-});
+/**
+ * One row per customer (0001_user_bootstrap). Invoice details (C8, plan §4.2 step 4), the accepted
+ * bidding terms (step 5), suspension (§4.6) and per-customer deposit overrides (C2, dealers).
+ */
+export const customerProfiles = pgTable(
+  "customer_profiles",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => user.id, { onDelete: "cascade" }),
+    type: customerType("type").notNull().default("individual"),
+    firstName: text("first_name"),
+    lastName: text("last_name"),
+    companyName: text("company_name"),
+    companyCode: text("company_code"),
+    contactPerson: text("contact_person"),
+    vatNumber: text("vat_number"),
+    vatVerifiedAt: ts("vat_verified_at"), // VIES
+    /** Street and house number (a company's registered address). */
+    street: text("street"),
+    city: text("city"),
+    postcode: text("postcode"),
+    country: char("country", { length: 2 }),
+    phone: text("phone"),
+    phoneVerifiedAt: ts("phone_verified_at"),
+    /** Staff set it when the first invoice is issued; after that only staff edit the details. */
+    invoiceDetailsLockedAt: ts("invoice_details_locked_at"),
+    /** The bidding terms version the customer accepted last (site_settings terms.current_version). */
+    termsVersion: text("terms_version"),
+    termsAcceptedAt: ts("terms_accepted_at"),
+    locale: text("locale").notNull().default("lt"),
+    stripeCustomerId: text("stripe_customer_id").unique(), // needed for bank-transfer virtual IBAN
+    /** Set by webhook when the latest KYC check is approved; cleared on decline/expiry. */
+    kycApprovedAt: ts("kyc_approved_at"),
+    /** Support switches the customer off in BidManager (overdue car, chargeback). */
+    suspendedAt: ts("suspended_at"),
+    suspendedReason: text("suspended_reason"),
+    /** Dealer terms set by staff; null = the site setting applies. */
+    depositPercentOverride: numeric("deposit_percent_override", { precision: 5, scale: 2 }),
+    maxLimitUsdCentsOverride: cents("max_limit_usd_cents_override"),
+    activeLotsCountOverride: integer("active_lots_count_override"),
+    brokerNotes: text("broker_notes"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check(
+      "customer_overrides_chk",
+      sql`(${t.depositPercentOverride} is null or (${t.depositPercentOverride} > 0 and ${t.depositPercentOverride} <= 100))
+        and (${t.maxLimitUsdCentsOverride} is null or ${t.maxLimitUsdCentsOverride} > 0)
+        and (${t.activeLotsCountOverride} is null or ${t.activeLotsCountOverride} > 0)`,
+    ),
+  ],
+);
 
 /** One row per verification session at Ondato/Veriff. Documents stay at the provider. */
 export const kycChecks = pgTable(
@@ -375,7 +375,7 @@ export const vehicles = pgTable(
 
 /**
  * Current state of one auction listing. Relist with the same lot number = same row,
- * new `lot_sales` row. Vendor data only — platform data (bids) never lives here.
+ * new `lot_sales` row. Vendor data only — platform data never lives here.
  */
 export const lots = pgTable(
   "lots",
@@ -489,47 +489,38 @@ export const syncRuns = pgTable(
 
 /* ───────────────────────────── Plans & deposits ───────────────────────────── */
 
-export const plans = pgTable("plans", {
-  id: id(),
-  code: text("code").notNull().unique(), // basic / pro / enterprise / custom-<x>
-  name: text("name").notNull(),
-  isPublic: boolean("is_public").notNull().default(true),
-  isActive: boolean("is_active").notNull().default(true),
-  /** Custom dealer plan visible only to this user. */
-  assignedUserId: text("assigned_user_id").references(() => user.id),
-  sortOrder: integer("sort_order").notNull().default(0),
-  createdAt: createdAt(),
-});
-
-/** Immutable terms; editing a plan = new version. Deposits/bids keep the version they used. */
-export const planVersions = pgTable(
-  "plan_versions",
+/**
+ * Preset bidding limits (plan §4.3). A deposit stores its own numbers, so editing a preset never
+ * changes past deposits. The active-lots count of the largest preset at or below a customer's
+ * limit applies to them.
+ */
+export const plans = pgTable(
+  "plans",
   {
     id: id(),
-    planId: bigint("plan_id", { mode: "number" })
-      .notNull()
-      .references(() => plans.id),
-    version: integer("version").notNull(),
-    depositEurCents: cents("deposit_eur_cents").notNull(),
-    buyingPowerUsdCents: cents("buying_power_usd_cents").notNull(),
-    maxActiveBids: integer("max_active_bids").notNull(),
-    maxBidPerLotUsdCents: cents("max_bid_per_lot_usd_cents"), // null = no per-lot cap
-    stripePriceId: text("stripe_price_id"),
-    effectiveFrom: ts("effective_from").notNull().defaultNow(),
-    effectiveTo: ts("effective_to"),
-    createdBy: text("created_by").references(() => user.id),
+    code: text("code").notNull().unique(), // starter / standard / pro
+    name: text("name").notNull(),
+    limitUsdCents: cents("limit_usd_cents").notNull(),
+    /** Cars a customer can bid on at once in BidManager; null = no cap. */
+    activeLotsCountLimit: integer("active_lots_count_limit"),
+    isPublic: boolean("is_public").notNull().default(true),
+    isActive: boolean("is_active").notNull().default(true),
+    sortOrder: integer("sort_order").notNull().default(0),
     createdAt: createdAt(),
+    updatedAt: updatedAt(),
   },
   (t) => [
-    uniqueIndex("plan_versions_plan_version_uq").on(t.planId, t.version),
     check(
-      "plan_versions_amounts_chk",
-      sql`${t.depositEurCents} > 0 and ${t.buyingPowerUsdCents} > 0 and ${t.maxActiveBids} > 0`,
+      "plans_amounts_chk",
+      sql`${t.limitUsdCents} > 0 and (${t.activeLotsCountLimit} is null or ${t.activeLotsCountLimit} > 0)`,
     ),
   ],
 );
 
-/** A deposit payment (initial purchase or upgrade difference). */
+/**
+ * A deposit payment: the first one or a top-up (plan §4.3). It keeps the price it was charged at,
+ * so a refund returns exactly the EUR share that was paid (C3).
+ */
 export const deposits = pgTable(
   "deposits",
   {
@@ -537,24 +528,29 @@ export const deposits = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id),
-    planVersionId: bigint("plan_version_id", { mode: "number" })
-      .notNull()
-      .references(() => planVersions.id),
-    /** Upgrade: points at the deposit being topped up. */
-    upgradesDepositId: bigint("upgrades_deposit_id", { mode: "number" }).references(
-      (): AnyPgColumn => deposits.id,
-    ),
-    /** Charged amount (EUR, B14). For an upgrade: new plan deposit − old plan deposit. */
+    /** The preset the customer picked; null for a custom amount or a manual payment. */
+    planId: bigint("plan_id", { mode: "number" }).references(() => plans.id),
+    /** Bidding limit this deposit adds (USD). */
+    grantsLimitUsdCents: cents("grants_limit_usd_cents").notNull(),
+    /** The deposit in USD: the limit it adds × the deposit percentage. */
+    depositUsdCents: cents("deposit_usd_cents").notNull(),
+    /** ECB USD→EUR reference rate used, and the broker's margin on top of it (percent). */
+    ecbRate: numeric("ecb_rate", { precision: 14, scale: 6 }),
+    fxMarginPercent: numeric("fx_margin_percent", { precision: 5, scale: 2 }),
+    /** ecb_rate × (1 + margin / 100), rounded to 6 decimals; amount = deposit_usd × applied_rate. */
+    appliedRate: numeric("applied_rate", { precision: 14, scale: 6 }),
+    /** Charged amount (EUR). */
     amountEurCents: cents("amount_eur_cents").notNull(),
-    /** Buying power this deposit grants (USD). For an upgrade: the difference in power. */
-    grantsBuyingPowerUsdCents: cents("grants_buying_power_usd_cents").notNull(),
     status: depositStatus("status").notNull().default("pending"),
     paymentMethod: paymentMethod("payment_method"),
     stripeCheckoutSessionId: text("stripe_checkout_session_id").unique(),
     stripePaymentIntentId: text("stripe_payment_intent_id").unique(),
+    /** Manual payments: the bank reference or receipt staff entered. */
+    manualReference: text("manual_reference"),
+    /** Manual payments: the admin form key, so a double click records one payment. */
+    idempotencyKey: text("idempotency_key").unique(),
+    recordedBy: text("recorded_by").references(() => user.id),
     succeededAt: ts("succeeded_at"),
-    /** Customer pressed "request refund" in the cabinet; staff act on it in /admin. */
-    refundRequestedAt: ts("refund_requested_at"),
     closedAt: ts("closed_at"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -563,7 +559,12 @@ export const deposits = pgTable(
     index("deposits_user_idx").on(t.userId),
     check(
       "deposits_amount_chk",
-      sql`${t.amountEurCents} > 0 and ${t.grantsBuyingPowerUsdCents} > 0`,
+      sql`${t.amountEurCents} > 0 and ${t.grantsLimitUsdCents} > 0 and ${t.depositUsdCents} > 0`,
+    ),
+    // Stripe deposits carry the rate they were priced at; staff record a manual payment in EUR.
+    check(
+      "deposits_rate_chk",
+      sql`${t.paymentMethod} is not distinct from 'manual' or (${t.ecbRate} is not null and ${t.appliedRate} is not null and ${t.fxMarginPercent} is not null)`,
     ),
   ],
 );
@@ -593,10 +594,9 @@ export const depositRefundRequests = pgTable(
 
 /**
  * Every money movement on a deposit, from either side of the Stripe sync.
- * Remaining deposit = payment − refund − forfeit − apply_to_purchase − dispute_lost
- *                     (dispute_opened temporarily removes it; dispute_won puts it back).
- * Dedupe: Stripe-originated rows by (stripe_object_id, kind); admin-only rows
- * (forfeit, apply_to_purchase) by idempotency_key.
+ * Remaining deposit = payment − refund − forfeit − apply_to_purchase.
+ * Dedupe: Stripe-originated rows by (stripe_object_id, kind); staff rows (manual payment or
+ * refund, forfeit, apply_to_purchase) by idempotency_key.
  */
 export const depositTransactions = pgTable(
   "deposit_transactions",
@@ -608,8 +608,7 @@ export const depositTransactions = pgTable(
     kind: depositTxKind("kind").notNull(),
     origin: txOrigin("origin").notNull(),
     amountEurCents: cents("amount_eur_cents").notNull(), // always positive; kind gives direction
-    stripeObjectId: text("stripe_object_id"), // re_… / dp_… / pi_…
-    bidId: bigint("bid_id", { mode: "number" }).references((): AnyPgColumn => bids.id),
+    stripeObjectId: text("stripe_object_id"), // re_… / pi_…
     idempotencyKey: text("idempotency_key").unique(), // admin actions (double-click safe)
     reason: text("reason"),
     createdBy: text("created_by").references(() => user.id), // null for webhooks
@@ -648,44 +647,32 @@ export const stripeEvents = pgTable(
 );
 
 /**
- * The lockable buying-power account (USD). Created with zero totals in the same
- * transaction as the user row (sign-up hook). Bid placement locks it FOR UPDATE.
- * Totals are a cache of buying_power_entries, updated in the same transaction.
- * available = granted − reserved − consumed (may go negative after a revoke — flagged
- * to the broker, never blocked).
+ * The bidding limit (USD, plan §4.3 "Ledger"). Created with zero in the same transaction as the
+ * user row (0001_user_bootstrap). `granted` is a cache of limit_entries, updated in the same
+ * transaction. The available limit (granted − pending refunds − unsettled won cars) is computed.
  */
-export const buyingPowerAccounts = pgTable(
-  "buying_power_accounts",
+export const limitAccounts = pgTable(
+  "limit_accounts",
   {
     userId: text("user_id")
       .primaryKey()
       .references(() => user.id),
     grantedUsdCents: cents("granted_usd_cents").notNull().default(0),
-    reservedUsdCents: cents("reserved_usd_cents").notNull().default(0),
-    consumedUsdCents: cents("consumed_usd_cents").notNull().default(0),
-    /** Plan terms currently in force (limits: active bids, per-lot cap). */
-    planVersionId: bigint("plan_version_id", { mode: "number" }).references(() => planVersions.id),
     updatedAt: updatedAt(),
   },
-  (t) => [
-    check(
-      "bp_accounts_nonneg_chk",
-      sql`${t.grantedUsdCents} >= 0 and ${t.reservedUsdCents} >= 0 and ${t.consumedUsdCents} >= 0`,
-    ),
-  ],
+  (t) => [check("limit_accounts_nonneg_chk", sql`${t.grantedUsdCents} >= 0`)],
 );
 
-export const buyingPowerEntries = pgTable(
-  "buying_power_entries",
+export const limitEntries = pgTable(
+  "limit_entries",
   {
     id: id(),
     userId: text("user_id")
       .notNull()
-      .references(() => buyingPowerAccounts.userId),
-    kind: buyingPowerEntryKind("kind").notNull(),
+      .references(() => limitAccounts.userId),
+    kind: limitEntryKind("kind").notNull(),
     amountUsdCents: cents("amount_usd_cents").notNull(), // positive; kind gives direction
     depositId: bigint("deposit_id", { mode: "number" }).references(() => deposits.id),
-    bidId: bigint("bid_id", { mode: "number" }).references((): AnyPgColumn => bids.id),
     actorType: actorType("actor_type").notNull(),
     actorId: text("actor_id"),
     reason: text("reason"),
@@ -693,8 +680,8 @@ export const buyingPowerEntries = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
-    index("bp_entries_user_idx").on(t.userId, t.createdAt),
-    check("bp_entries_amount_chk", sql`${t.amountUsdCents} > 0`),
+    index("limit_entries_user_idx").on(t.userId, t.createdAt),
+    check("limit_entries_amount_chk", sql`${t.amountUsdCents} > 0`),
   ],
 );
 
@@ -859,95 +846,6 @@ export const fxRates = pgTable(
   (t) => [primaryKey({ columns: [t.rateDate, t.base, t.quote] })],
 );
 
-/** Immutable explanation of a price shown at bid time (inputs, lines, versions). */
-export const quotes = pgTable("quotes", {
-  id: id(),
-  lotId: bigint("lot_id", { mode: "number" }).references(() => lots.id),
-  userId: text("user_id").references(() => user.id),
-  bidUsdCents: cents("bid_usd_cents").notNull(),
-  rateCardId: bigint("rate_card_id", { mode: "number" })
-    .notNull()
-    .references(() => rateCards.id),
-  fxRateDate: date("fx_rate_date").notNull(),
-  fxRate: numeric("fx_rate", { precision: 14, scale: 6 }).notNull(),
-  inputs: jsonb("inputs").notNull(), // port, vehicle type, options…
-  lines: jsonb("lines").notNull(), // [{code, currency, amountCents}]
-  /** Null when any line is "price on request" (a rate is missing). */
-  totalEurCents: cents("total_eur_cents"),
-  createdAt: createdAt(),
-});
-
-/* ───────────────────────────── Bids ───────────────────────────── */
-
-export const bids = pgTable(
-  "bids",
-  {
-    id: id(),
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id),
-    lotId: bigint("lot_id", { mode: "number" })
-      .notNull()
-      .references(() => lots.id),
-    maxBidUsdCents: cents("max_bid_usd_cents").notNull(),
-    isBuyNow: boolean("is_buy_now").notNull().default(false),
-    status: bidStatus("status").notNull().default("pending"),
-    /** Sale time when bid was accepted — detects postponements. */
-    saleAtWhenPlaced: ts("sale_at_when_placed"),
-    cutoffAt: ts("cutoff_at"), // sale_at − cutoff setting (1 h)
-    /** Lot as the customer saw it (title, images, damage, document…) — survives relists/removal. */
-    lotSnapshot: jsonb("lot_snapshot").notNull(),
-    quoteId: bigint("quote_id", { mode: "number" }).references(() => quotes.id),
-    planVersionId: bigint("plan_version_id", { mode: "number" }).references(() => planVersions.id),
-    termsVersion: text("terms_version").notNull(), // accepted bidding rules / ToS version
-    // broker side
-    placedBy: text("placed_by").references(() => user.id),
-    placedAt: ts("placed_at"),
-    finalPriceUsdCents: cents("final_price_usd_cents"),
-    resultAt: ts("result_at"),
-    resultSetBy: text("result_set_by").references(() => user.id),
-    paymentStatus: bidPaymentStatus("payment_status").notNull().default("not_required"),
-    paymentDueAt: ts("payment_due_at"), // Copart 2 / IAAI 4 business days
-    paidMarkedAt: ts("paid_marked_at"),
-    outbidByBidId: bigint("outbid_by_bid_id", { mode: "number" }).references(
-      (): AnyPgColumn => bids.id,
-    ),
-    idempotencyKey: text("idempotency_key").notNull().unique(),
-    createdAt: createdAt(),
-    updatedAt: updatedAt(),
-  },
-  (t) => [
-    /** Rule (c): exactly one live internal bid per lot — the broker bids from one account. */
-    uniqueIndex("bids_one_active_per_lot_uq")
-      .on(t.lotId)
-      .where(sql`${t.status} in ('pending','locked','placed','won_pending_approval')`),
-    index("bids_user_status_idx").on(t.userId, t.status),
-    index("bids_status_cutoff_idx").on(t.status, t.cutoffAt),
-    index("bids_lot_idx").on(t.lotId),
-    check("bids_amount_chk", sql`${t.maxBidUsdCents} > 0`),
-  ],
-);
-
-/** Append-only audit of every bid change (status and amount). */
-export const bidEvents = pgTable(
-  "bid_events",
-  {
-    id: id(),
-    bidId: bigint("bid_id", { mode: "number" })
-      .notNull()
-      .references(() => bids.id),
-    fromStatus: bidStatus("from_status"),
-    toStatus: bidStatus("to_status").notNull(),
-    fromAmountUsdCents: cents("from_amount_usd_cents"),
-    toAmountUsdCents: cents("to_amount_usd_cents"),
-    actorType: actorType("actor_type").notNull(),
-    actorId: text("actor_id"),
-    reason: text("reason"),
-    createdAt: createdAt(),
-  },
-  (t) => [index("bid_events_bid_idx").on(t.bidId, t.createdAt)],
-);
-
 /* ───────────────────────────── Customer features ───────────────────────────── */
 
 export const favorites = pgTable(
@@ -994,12 +892,11 @@ export const notifications = pgTable(
     channel: notificationChannel("channel").notNull(),
     recipient: text("recipient").notNull(), // email address or Telegram chat id
     userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
-    template: text("template").notNull(), // 'broker.bid_placed', 'customer.outbid', …
+    template: text("template").notNull(), // 'broker.deposit_succeeded', 'customer.car_won', …
     payload: jsonb("payload").notNull(),
     status: notificationStatus("status").notNull().default("queued"),
     attempts: integer("attempts").notNull().default(0),
     lastError: text("last_error"),
-    bidId: bigint("bid_id", { mode: "number" }).references(() => bids.id, { onDelete: "set null" }),
     nextAttemptAt: ts("next_attempt_at").notNull().defaultNow(),
     createdAt: createdAt(),
     sentAt: ts("sent_at"),
@@ -1025,7 +922,7 @@ export const auditLog = pgTable(
   {
     id: id(),
     actorUserId: text("actor_user_id").references(() => user.id),
-    action: text("action").notNull(), // 'deposit.refund', 'bid.mark_won', 'rate_card.publish'…
+    action: text("action").notNull(), // 'deposit.refund', 'won_car.settle', 'rate_card.publish'…
     entityType: text("entity_type").notNull(),
     entityId: text("entity_id").notNull(),
     before: jsonb("before"),

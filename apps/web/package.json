@@ -16,9 +16,10 @@
   },
   "dependencies": {
     "@bas/auctions": "workspace:*",
-    "@bas/bidding": "workspace:*",
+    "@bas/bidmanager": "workspace:*",
     "@bas/billing": "workspace:*",
     "@bas/config": "workspace:*",
+    "@bas/customers": "workspace:*",
     "@bas/db": "workspace:*",
     "@bas/i18n": "workspace:*",
     "@bas/kyc": "workspace:*",

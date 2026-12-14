@@ -1,26 +1,25 @@
 "use server";
 
 /**
- * Admin buttons for deposits and plans (plan §4.5, §5). Every action re-checks the admin role;
- * expected refusals come back as `?error=CODE` on the page that sent them.
- * Step-up re-authentication for money actions (plan §4.5) is still to come.
+ * Admin buttons for deposits and presets (plan §4.3, §4.6, §5). Every action re-checks the admin
+ * role; expected refusals come back as `?error=CODE` on the page that sent them.
+ * Step-up re-authentication for money actions (plan §5) is still to come.
  */
 import {
   BillingError,
-  createPlan,
+  createPreset,
   deductDeposit,
-  fakeStripeEvents,
+  recordManualPayment,
   refundDeposit,
-  savePlan,
-  storeStripeEvent,
-  type PlanTerms,
+  savePreset,
+  type PresetTerms,
 } from "@bas/billing";
+import { customerIdByEmail } from "@bas/customers";
 import type { Route } from "next";
 import { redirect } from "next/navigation";
-import { randomUUID } from "node:crypto";
 import { parseMoneyInput } from "@/lib/money";
 import { getDb } from "./db";
-import { fakePaymentsEnabled, getPaymentProvider, processPaymentEventsNow } from "./providers";
+import { getPaymentProvider, processPaymentEventsNow } from "./providers";
 import { requireAdmin } from "./session";
 
 const text = (formData: FormData, name: string) => String(formData.get(name) ?? "").trim();
@@ -86,79 +85,66 @@ export async function deductDepositAction(formData: FormData) {
 }
 
 /**
- * Test-only (fake payments): what Stripe sends when a cardholder disputes the payment, or when
- * the dispute ends. It goes through the same inbox and processing as a real webhook.
+ * Money received outside Stripe (plan §4.3 "Manual payment"): the customer's email, the limit it
+ * buys in USD and the EUR amount received, with the bank reference.
  */
-export async function fakeDisputeAction(formData: FormData) {
-  await requireAdmin();
-  if (!fakePaymentsEnabled()) throw new Error("Fake payments are off");
-  const depositId = Number(formData.get("depositId"));
-  const step = text(formData, "step");
-  const event =
-    step === "open"
-      ? fakeStripeEvents.disputeCreated({
-          disputeId: `dp_fake_${depositId}_${randomUUID().slice(0, 8)}`,
-          paymentIntent: fakeStripeEvents.paymentIntentFor(depositId),
-          amountEurCents: Number(formData.get("amountEurCents")),
-        })
-      : fakeStripeEvents.disputeClosed({
-          disputeId: text(formData, "disputeId"),
-          won: step === "won",
-        });
-  await storeStripeEvent(getDb().db, event);
-  await processPaymentEventsNow();
-  redirect(`/admin/deposits/${depositId}?done=dispute_${step}` as Route);
+export async function recordManualPaymentAction(formData: FormData) {
+  const { user } = await requireAdmin();
+  const page = "/admin/deposits";
+  const limit = parseMoneyInput(text(formData, "limit"));
+  const amount = parseMoneyInput(text(formData, "amount"));
+  if (limit === null || amount === null) redirect(`${page}?error=INVALID_AMOUNT` as Route);
+  const customerId = await customerIdByEmail(getDb().db, text(formData, "email"));
+  if (!customerId) redirect(`${page}?error=CUSTOMER_NOT_FOUND` as Route);
+  let depositId = 0;
+  await orError(page, async () => {
+    depositId = await recordManualPayment(getDb().db, {
+      userId: customerId,
+      limitUsdCents: limit,
+      amountEurCents: amount,
+      reference: text(formData, "reference"),
+      adminUserId: user.id,
+      idempotencyKey: text(formData, "idempotencyKey"),
+    });
+  });
+  redirect(`/admin/deposits/${depositId}?done=manual_payment` as Route);
 }
 
-/* ───────────────────────────── Plans ───────────────────────────── */
+/* ───────────────────────────── Presets ───────────────────────────── */
 
-/** Deposit in EUR, buying power and per-lot cap in USD, typed as whole amounts. */
-function termsFrom(formData: FormData): PlanTerms | null {
-  const deposit = parseMoneyInput(text(formData, "deposit"));
-  const power = parseMoneyInput(text(formData, "buyingPower"));
-  const bids = Number(text(formData, "maxActiveBids"));
-  const capText = text(formData, "perLotCap");
-  const cap = capText ? parseMoneyInput(capText) : null;
-  if (deposit === null || power === null || (capText && cap === null)) return null;
+/** Limit in USD typed as a whole amount; an empty "cars at once" means no cap. */
+function presetFrom(formData: FormData): PresetTerms | null {
+  const limit = parseMoneyInput(text(formData, "limit"));
+  const countText = text(formData, "activeLots");
+  const count = countText ? Number(countText) : null;
+  if (limit === null || (count !== null && !Number.isSafeInteger(count))) return null;
   return {
-    depositEurCents: deposit,
-    buyingPowerUsdCents: power,
-    maxActiveBids: bids,
-    maxBidPerLotUsdCents: cap,
+    name: text(formData, "name"),
+    limitUsdCents: limit,
+    activeLotsCountLimit: count,
+    sortOrder: Number(text(formData, "sortOrder")) || 0,
+    isActive: formData.get("isActive") === "on",
   };
 }
 
-export async function savePlanAction(formData: FormData) {
+export async function savePresetAction(formData: FormData) {
   const { user } = await requireAdmin();
   const planId = Number(formData.get("planId"));
-  const terms = termsFrom(formData);
+  const terms = presetFrom(formData);
   if (!terms) redirect(`/admin/plans?error=INVALID_PLAN_TERMS&plan=${planId}` as Route);
   await orError("/admin/plans", () =>
-    savePlan(getDb().db, {
-      planId,
-      name: text(formData, "name"),
-      sortOrder: Number(text(formData, "sortOrder")) || 0,
-      isActive: formData.get("isActive") === "on",
-      ...terms,
-      adminUserId: user.id,
-    }),
+    savePreset(getDb().db, { planId, ...terms, adminUserId: user.id }),
   );
   redirect(`/admin/plans?saved=${planId}` as Route);
 }
 
-export async function createPlanAction(formData: FormData) {
+export async function createPresetAction(formData: FormData) {
   const { user } = await requireAdmin();
-  const terms = termsFrom(formData);
+  const terms = presetFrom(formData);
   if (!terms) redirect("/admin/plans?error=INVALID_PLAN_TERMS");
   let planId = 0;
   await orError("/admin/plans", async () => {
-    planId = await createPlan(getDb().db, {
-      name: text(formData, "name"),
-      sortOrder: Number(text(formData, "sortOrder")) || 0,
-      assignedUserEmail: text(formData, "assignedUserEmail") || null,
-      ...terms,
-      adminUserId: user.id,
-    });
+    planId = await createPreset(getDb().db, { ...terms, isActive: true, adminUserId: user.id });
   });
   redirect(`/admin/plans?saved=${planId}` as Route);
 }

@@ -1,7 +1,7 @@
 # Questions for the broker
 
-Prepared 2026-11-24. This list replaces `phase-0/broker-questions.md` (2026-11-21). It keeps every question from that file that is still unanswered, and adds:
-- questions about customers bidding through AuctionGate themselves (D1),
+Prepared 2026-11-24, updated 2026-12-11 for plan v3 (customers bid themselves in BidManager). The previous version is in `review/BROKER-QUESTIONS.v2.5.md`. This list replaces `phase-0/broker-questions.md` (2026-11-21). It keeps every question from that file that is still unanswered, and adds:
+- questions about customers bidding themselves through BidManager (section 3),
 - questions raised by the screen designs.
 
 **How to use it:**
@@ -12,196 +12,102 @@ Prepared 2026-11-24. This list replaces `phase-0/broker-questions.md` (2026-11-2
 
 **Development doesn't wait for these answers.** The build uses the defaults listed in `IMPLEMENTATION-PLAN.md` §10 "Development defaults" and is adjusted as answers arrive. The answers are needed before launch.
 
-**Most urgent:** A1, D10, the rates (D4), section 1 of AuctionGate, and section 9 (legal).
+**Most urgent:** section 1 (confirm the decisions), section 3 (BidManager), the rates (D4), and section 9 (legal).
 
 ---
 
-## 1. Bidding rules (needed before Milestone 6)
+## Demo accounts (local demo)
 
-**A1. Two customers want the same car.** We bid from one Copart/IAAI account, so only one of their max bids can be placed. Which rule should we use?
+These accounts exist only on the developer's laptop, in a demo database with test data. Payments and the ID check are simulated, so nothing is charged and no real documents are needed. Open the site at `http://localhost:3000`.
 
-(A "max bid" is the highest price a customer is willing to pay for a car. Your staff bid for them at the auction up to that amount. Because every customer bids through your one account, the auction sees only one bidder. Your staff can't bid against themselves for two customers, so the platform has to choose one customer per car before the auction.)
+| Role | Sign-in page | Email | Password | What you can try |
+|---|---|---|---|---|
+| Customer | `/lt/sign-in` | `demo.customer@demo.invalid` | `RFvCEjj_Jz-4OE-JVVqxxdH-` | Email and ID check done, Basic plan paid, $10,000 buying power. Browse lots, open the landed-cost calculator. |
+| Admin (broker) | `/admin/sign-in` | `demo.admin@demo.invalid` | `C0FqKV_wCTzfkQUlP68w0-0I` | Deposits, plans, rate cards, data sync. The first sign-in asks to set up two-factor sign-in: scan the QR code with an authenticator app (Google Authenticator, Microsoft Authenticator…). |
 
-- **Option 1: instant takeover.** A new bid only has to be higher than the current top bid (by at least $1). The earlier customer is told straight away that they were outbid. The higher bid can't be cancelled afterwards.
-  - ("Takeover": customer B places a higher max bid on a car customer A already bid on, and B's bid replaces A's.)
-  - ("Higher by at least $1": any bigger bid wins, as on VINAS. A larger minimum step, e.g. $100, is one setting if you want to stop customers taking cars over with tiny increases.)
-  - ("Outbid": A's bid is no longer active. A's held buying power is freed straight away, and A can bid again higher, or on another car.)
-  - ("Can't be cancelled": once B has pushed A out, B can't withdraw. Otherwise B could knock A out and then cancel, and nobody would bid on the car.)
-  - (Customers don't see the other customer's amount, only "someone has bid; you need at least $X".)
-- **Option 2: sealed bids.** Customers can't see each other's bids. One hour before the auction we place the highest one, and the earliest bid wins a tie. The others are told at that point that they lost.
-  - ("Sealed": like a closed envelope. Several customers can have a bid on the same car, and nobody knows whether anyone else has bid.)
-  - ("One hour before the auction": this is the cutoff, when bids are locked and handed to your staff. At that moment the platform picks the highest bid and gives it to your staff.)
-  - ("Earliest bid wins a tie": if two customers both bid $6,000, the one who bid first gets it.)
-  - ("Told at that point that they lost": the other customers learn only at the cutoff that their bid won't be placed. Until then, the buying power for all of them stays held.)
-
-Option 2 can't be gamed. Under option 1, a customer can find another customer's maximum by bidding in small steps. (Each time they're told their bid is too low, they get closer; with a $1 step they can find it exactly.)
-
-(In short: option 1 gives customers an answer immediately but is a bit easier to game. Option 2 is fairer, but customers wait until 1 hour before the auction to know whether their bid will be placed.)
-
-Default: option 1, with a $1 step.
-
-Answer:
-
-**1.2. Can a customer cancel or lower a normal bid before the cutoff?** Default:
-- Yes, a bid can be cancelled or changed until the cutoff.
-- A takeover bid can't be cancelled (option 1 above).
-
-Answer:
-
-**1.3. How do your staff bid with a customer's max bid?** Do they bid only as high as needed (so the customer may win for less), or go straight to the maximum? Do they use Copart/IAAI pre-bids or live bidding? The "How it works" and "Bidding rules" pages promise "you may win for less than your max".
-
-Answer:
-
-**1.4. Is a 1-hour cutoff right?** After the cutoff, bids are locked and handed to your staff. Is one hour enough to enter every bid? Would you prefer a different time, or a different time for Copart and IAAI?
-
-Answer:
-
-**1.5. "Won, waiting for seller approval".** When a car sells below the seller's reserve ("On approval" / "On minimum bid"), how long does approval usually take? Is the customer's bid binding during that time? Default: buying power stays held until you mark it won or lost.
-
-Answer:
-
-**1.6. A car sells or disappears before the cutoff** (for example someone buys it with Buy Now). Default: the bid is cancelled automatically and the customer is told. OK?
-
-Answer:
-
-**D8. Buy Now.** Not in the first version. Later, should a customer's Buy Now be an **instant purchase** or a **request** that your staff confirm?
-
-Answer:
+These are demo-only passwords. Real accounts on the live site get their own.
 
 ---
 
-## 2. Plans, deposits and buying power (needed before Milestone 2)
+## What changed on 2026-12-11
 
-**D10. Plan tiers.** For each plan we need:
-- the deposit
-- the buying power
-- how many bids can be active at once
-- any maximum per car
+The bidding model has changed (plan v3, `IMPLEMENTATION-PLAN.md`). Your staff no longer place bids for customers. Instead:
 
-The deposit is charged in **EUR** at a fixed price, and buying power is in **USD**. This avoids Stripe's 2% currency-conversion fee on Lithuanian cards. You can change the EUR price at any time, for example when the exchange rate moves a lot.
+1. The customer passes the ID check, fills in invoice details, accepts the bidding terms and pays a deposit.
+2. The platform creates the customer's own **BidManager** account on your shared US Copart and IAAI accounts, with bid limits set from the deposit.
+3. The customer bids **live** in the BidManager app. A button on each lot page opens that lot in BidManager.
+4. The platform reads the customer's bids and won cars back from BidManager and shows them on the site.
 
-We currently have **three different sets of example numbers**, so we need your real ones:
+The old questions on max bids, the cutoff, two customers on one car, seller approval, and AuctionGate (old sections 1 and 3, A1, D1, D2, D3, D8) are **closed**. The decisions below were made with the developer. Please confirm them or tell us what to change.
 
-| Where | Plans |
+---
+
+## 1. Decisions to confirm
+
+| Topic | Decision |
 |---|---|
-| Earlier question list | Basic €1,350 → $10,000, 2 bids · Standard €2,700 → $30,000, 5 bids · Pro €4,500 → $50,000, 10 bids |
-| Plan §10 default | Basic $1,500 → $10,000, 2 bids · Standard $3,000 → $30,000, 5 bids · Pro $5,000 → $50,000, 10 bids |
-| Screen designs | Starter €700 → $5,000, 2 bids · Standard €1,350 → $10,000, 5 bids · Pro €3,300 → $25,000, 10 bids · Dealer (custom) |
+| Deposit | 10% of the limit. Limits are in **USD**. The deposit is charged in **EUR** at the daily European Central Bank rate plus a 2% margin, fixed when the customer pays. |
+| Plans | Presets of $5,000, $10,000 and $25,000 (2, 5 and 10 active lots), or a custom limit from $2,000 to $100,000 in $500 steps. Top-ups at any time. |
+| Dealers | Any special terms (lower deposit %, higher maximum, more active lots) are set per customer in the admin panel. |
+| Payment | Card or EUR bank transfer through Stripe. Your staff can also record a payment received some other way. |
+| Won cars | A won car's price is subtracted from the customer's limit until you mark the car **settled** (car, fees, shipping and customs all paid). The deadline is the auction invoice's due date. You get an alert when it passes. |
+| Refunds | No refund button. The customer contacts support. Staff refund from the admin panel, which first switches the customer off in BidManager. A refund is possible only when every won car is settled and there are no active bids. Refunds are paid in EUR. |
+| Chargebacks | Handled by support by hand. Stripe emails you; staff can suspend the customer in one click. |
+| Other auctions | A "request access" form. You agree terms and any fee with the customer, then staff assign the auction account in the admin panel. |
+| Invoice details | Required before the first deposit: full name and address for a private person; company name, registration code, address and VAT number for a company. You issue invoices in your own software; the platform exports the details. |
+| Canada | Not offered. US auctions only. |
 
-For comparison, VINAS lists $1,000 → $10,000 (5 cars), $2,500 → $50,000 and $5,000 → $200,000.
+Answer (confirm, or list changes):
 
-Your tiers (names, deposit, buying power, active bids, max per car):
+---
 
-**2.2. Dealers and companies.** Do dealers get custom plans? If so:
-- What deposit and buying power?
-- Do they get a different broker fee?
-- Do they need invoices to a company with a VAT number?
+## 2. Open questions on deposits and won cars
 
-Answer:
-
-**D3. Buying power after a won car is paid.** Default: it comes back as soon as you mark the car **paid** in the admin panel. VINAS works the same way. Should it come back at that point, later, or never?
-
-Answer:
-
-**D2. Refunds while bids are open.** Default:
-- A refund is **blocked** while the customer has active bids or an unpaid won car.
-- If a refund or chargeback happens in Stripe anyway, the customer's buying power drops at once and you get an alert. Their open bids are **not** cancelled automatically.
-
-OK, or different?
+**2.1. Forfeit for an unpaid car.** When a customer doesn't pay for a won car, how much of the deposit do you keep: the whole deposit, the auction's actual penalty, or a fixed amount? Default: staff enter the amount, up to the whole deposit, and may suspend the customer.
 
 Answer:
 
-**2.5. How long refunds take.** Is a refund paid to the card the customer paid with? The FAQ currently says "5–10 business days" for card refunds. Is there a notice period, or a fee you keep?
+**2.2. Refund timing.** Is a refund paid back to the card or account the customer paid from? Is there a notice period, or a fee you keep? Default: back to the original payment method, no fee. Note that the refund is in EUR: it returns the EUR share of the deposit that was paid, whatever the rate is on the day.
 
 Answer:
 
-**2.6. Unpaid won car (forfeit).** When a customer doesn't pay for a won car, how much of the deposit do you keep?
-- the whole deposit,
-- Copart/IAAI's actual penalty (in USD, which you convert to EUR when you enter it), or
-- a fixed amount?
-
-Is the account also blocked?
+**2.3. When is a car "settled"?** Who on your side marks it, and at what moment (car paid to you, car delivered, all invoices paid)?
 
 Answer:
 
-**2.7. Payment deadline after a win.** The plan uses 2 US business days for Copart and 4 for IAAI, due by 17:00 New York time. Are these your deadlines for customers, or do you need the money earlier so you can pay the auction in time?
+**2.4. Stripe account.** Is there a Stripe account in the company's name? Who is its owner or admin? Please confirm that **bank transfers in EUR (SEPA)** can be turned on.
 
 Answer:
 
-**2.8. Using the deposit towards the car price.** VINAS never does this. Do you ever want to use a deposit as part of the car payment? If not, we drop that action.
-
-Answer:
-
-**2.9. Upgrading a plan.** Default: the customer pays only the difference, and the new buying power applies at once. OK?
-
-Answer:
-
-**2.10. Stripe account.** Is there a Stripe account in the company's name? Who is its owner or admin? Please confirm that **bank transfers in EUR (SEPA)** can be turned on. Would you like to offer a small discount for paying the deposit by bank transfer? It costs about €5, against roughly 1.5–3% for cards.
+**2.5. Your accountant.** Please ask your accountant to confirm the invoice fields above, and which export format they want (CSV is the default).
 
 Answer:
 
 ---
 
-## 3. Customers bidding themselves through AuctionGate (D1, later phase)
+## 3. BidManager (needed before Milestone 6)
 
-You asked whether shared accounts can be issued automatically. AuctionGate's API can do the following:
-- create a "sub-bidder" login
-- attach it to your Copart and IAAI accounts
-- set its limits: maximum per bid, number of active bids, total of active bids, number of unpaid cars
-- switch it on and off
-- tell us when that customer **buys** a car
-
-It **can't** do the following:
-- tell us about bids, outbids or losses
-- give access for one auction only
-- delete a login
-
-So the platform would only learn about a purchase after it happened. AuctionGate's limits would be the only thing stopping a customer from over-bidding.
-
-**3.1. How does it work today?** When a customer asks for a shared account now:
-- Which tool do you use (BidManager, AuctionGate, something else)?
-- Who creates it, and how long does it take?
-- What limits do you set?
+**3.1. Your BidManager plan.** Does your BidManager plan include the API (the developer already has a key)? Is there a cost per customer?
 
 Answer:
 
-**3.2. Your auction accounts.** How many Copart and IAAI accounts do customers share? Is it one of each for everyone, or several?
+**3.2. Your auction accounts.** Which Copart and IAAI accounts in BidManager should every new customer be assigned to? Are any of them Canadian (those will be left out)?
 
 Answer:
 
-**3.3. Two customers on the same car.** When two customers on the same shared account bid on the same lot, what happens? Do they push the price up against each other? Does the auction see them as one bidder? How do you handle it today?
+**3.3. Permission from BidManager.** BidManager's published terms restrict automated access. Please ask them to confirm **in writing** that creating customers and setting limits through their API, as described here, is allowed.
 
 Answer:
 
-**3.4. AuctionGate subscription.** Do you already use AuctionGate? Does your plan include **API access** (the "Generate API token" button in the dashboard)? What does it cost per sub-bidder or per month?
+**3.4. Permission from Copart and IAAI.** Please ask your Copart and IAAI representatives **in writing** whether customers may bid on your broker accounts through BidManager.
 
 Answer:
 
-**3.5. When should access be given and taken away?** Our proposal:
-- **Given:** after the ID check and paid deposit, when the customer asks for it.
-- **Switched off:** when a won car is unpaid past its deadline, or the deposit is refunded, or you block the customer.
-
-Is that right? Should anything else switch it off?
+**3.5. A trial.** Can we create one test customer on your BidManager account? We'd use it to check that limits are enforced during live bidding, that switching a customer off stops bidding, and how a won car affects the limits. Then we delete it. BidManager has no test environment that we know of.
 
 Answer:
 
-**3.6. One mode or both?** Can a customer use both "we bid for you" and "bid myself" at the same time? Allowing both makes it possible to spend the same buying power twice. Default: one mode at a time, chosen in the account.
-
-Answer:
-
-**3.7. Limits.** Is the per-bid limit the plan's maximum per car? Is the total of active bids the customer's available buying power? Should Buy Now be allowed for self-bidders (AuctionGate has a switch for it)?
-
-Answer:
-
-**3.8. Login details.** AuctionGate doesn't send an invitation. We'd show the login and a generated password once in the customer's account. Is that OK, or do you have a preferred way?
-
-Answer:
-
-**3.9. A trial.** Can we create one test sub-bidder (switched off) on your account? We'd use it to check that limits are enforced during live bidding, and that switching off ends an open session. AuctionGate has no test environment.
-
-Answer:
-
-**3.10. Permission.** Please ask your Copart and IAAI representatives **in writing** whether customers may bid on your broker accounts through tools like AuctionGate or BidManager.
+**3.6. Two customers on the same car.** When two customers on your shared account bid on the same lot in BidManager, what happens today? Does BidManager stop one of them? We don't control this any more, but your terms may need to explain it.
 
 Answer:
 
@@ -248,17 +154,17 @@ Answer:
 
 ---
 
-## 5. Notifications and staff (needed before Milestone 6)
+## 5. Notifications and staff (needed before Milestone 7)
 
-**D5. Bid alerts.** Default: **email and Telegram** for every new bid, raise and cancellation. Which email addresses and which Telegram chat or group should receive them?
-
-Answer:
-
-**5.2. Staff.** Who will place bids, and how many people? Do they each need their own login? Every staff login uses two-factor authentication.
+**D5. Alerts.** Default: **email and Telegram** for new deposits, won cars, overdue cars, access requests and system problems. Which email addresses and which Telegram chat or group should receive them?
 
 Answer:
 
-**5.3. Auction hours.** Who covers US auction times, roughly 16:00–02:00 Lithuanian time? Is anyone on duty at weekends?
+**5.2. Support staff.** Who will handle refunds, access requests and marking cars settled, and how many people? Each person gets their own login with two-factor authentication.
+
+Answer:
+
+**5.3. Support hours.** Customers bid live in BidManager during US auction hours (roughly 16:00–02:00 Lithuanian time). Is anyone reachable then, or at weekends, if a customer has a problem with their account?
 
 Answer:
 
@@ -331,3 +237,4 @@ Answer:
 **9.3. Customer contract.** Does a customer sign anything today before bidding through you, such as a mandate or agency agreement? Should the platform show it and record that they accepted it?
 
 Answer:
+

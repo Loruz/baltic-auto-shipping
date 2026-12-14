@@ -1,7 +1,7 @@
 # Baltic Auto Shipping
 
-Car auction platform. The plan is `docs/IMPLEMENTATION-PLAN.md` (decisions B1–B15, flows in §4,
-milestones in §8, development defaults in §10). Architecture and dependency rules are in
+Car auction platform. The plan is `docs/IMPLEMENTATION-PLAN.md` (v3: customers bid live in BidManager;
+decisions C1–C13 and the kept B-decisions in §2, flows in §4, milestones in §8, development defaults in §10). Architecture and dependency rules are in
 `docs/ARCHITECTURE.md`; read it before adding a package or crossing package boundaries.
 
 ## Commands
@@ -14,11 +14,10 @@ milestones in §8, development defaults in §10). Architecture and dependency ru
 ## Conventions
 
 - **Money:** integer cents (`bigint`, mode number). The name carries the currency: `_usd_cents`,
-  `_eur_cents`. Never floats. Buying power, bids and plan limits are USD; deposits, refunds and
-  forfeits are EUR (B14).
-- **Time:** `timestamptz` in UTC. The bid cutoff is measured from `lots.sale_at`, the auction
-  session start.
-- **Status types come from the DB enums** (`typeof bidStatus.enumValues[number]`). Don't
+  `_eur_cents`. Never floats. Bidding limits and auction amounts are USD; deposits, refunds and
+  forfeits are EUR, at the rate fixed on each deposit (C3). Exchange rates are `numeric` strings.
+- **Time:** `timestamptz` in UTC. `lots.sale_at` is the auction session start.
+- **Status types come from the DB enums** (`typeof depositStatus.enumValues[number]`). Don't
   redeclare them.
 - **External services sit behind interfaces**, switched by env (`LOT_PROVIDER`, `KYC_PROVIDER`,
   `PAYMENT_PROVIDER`, …). Stand-ins must never run when `APP_ENV=production`.
@@ -31,5 +30,5 @@ milestones in §8, development defaults in §10). Architecture and dependency ru
 - **Dependencies are pinned to exact versions.**
 - **Schema changes before the first production deploy:** edit `schema.ts` and regenerate
   `0000_init.sql`; don't stack migrations (§9).
-- **Work waiting on the broker is marked ⏳ A1** in the plan. Build the development default from
-  §10 instead.
+- **Work waiting on the broker or BidManager** is an open item in plan §10. Build the development
+  default from §10 instead.

@@ -1,6 +1,6 @@
 /**
- * Read models and plan editing for /admin (plan §5 "Deposits & payments", "Plans").
- * Money movements on a deposit stay in deposits.ts (refundDeposit, deductDeposit).
+ * Read models and preset editing for /admin (plan §5 "Deposits & payments", "Plans").
+ * Money movements on a deposit stay in deposits.ts (refundDeposit, deductDeposit, manual payment).
  */
 import type { Db } from "@bas/db";
 import {
@@ -8,13 +8,12 @@ import {
   depositRefundRequests,
   depositTransactions,
   deposits,
-  planVersions,
   plans,
   user,
 } from "@bas/db/schema";
-import { and, asc, desc, eq, gt, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { BillingError } from "./errors.ts";
-import { hasOpenBids, remainingEurCents } from "./deposits.ts";
+import { remainingEurCents } from "./deposits.ts";
 import type { PaymentMethod } from "./types.ts";
 
 type DepositStatus = (typeof deposits.$inferSelect)["status"];
@@ -26,63 +25,78 @@ export interface AdminDepositRow {
   userId: string;
   customerName: string;
   customerEmail: string;
-  planName: string;
-  isUpgrade: boolean;
+  /** The preset's name, or null for a custom amount or a manual payment. */
+  planName: string | null;
+  grantsLimitUsdCents: number;
   amountEurCents: number;
   paymentMethod: PaymentMethod | null;
   status: DepositStatus;
   remainingEurCents: number;
   createdAt: Date;
   succeededAt: Date | null;
-  refundRequestedAt: Date | null;
-  /** The customer asked for a refund and money is left, or a bank transfer is still expected. */
+  /** A bank transfer is still expected. */
   needsAction: boolean;
+}
+
+const depositRowSelect = {
+  deposit: deposits,
+  planName: plans.name,
+  customerName: user.name,
+  customerEmail: user.email,
+};
+
+function toAdminRow(
+  row: {
+    deposit: typeof deposits.$inferSelect;
+    planName: string | null;
+    customerName: string;
+    customerEmail: string;
+  },
+  remaining: number,
+): AdminDepositRow {
+  const { deposit } = row;
+  return {
+    id: deposit.id,
+    userId: deposit.userId,
+    customerName: row.customerName,
+    customerEmail: row.customerEmail,
+    planName: row.planName,
+    grantsLimitUsdCents: deposit.grantsLimitUsdCents,
+    amountEurCents: deposit.amountEurCents,
+    paymentMethod: deposit.paymentMethod,
+    status: deposit.status,
+    remainingEurCents: remaining,
+    createdAt: deposit.createdAt,
+    succeededAt: deposit.succeededAt,
+    needsAction: deposit.status === "pending" && deposit.paymentMethod === "bank_transfer",
+  };
 }
 
 /** Paid, pending and closed deposits, newest first. Abandoned checkouts are left out. */
 export async function adminDepositList(db: Db, { limit = 200 } = {}): Promise<AdminDepositRow[]> {
   const rows = await db
-    .select({
-      deposit: deposits,
-      planName: plans.name,
-      customerName: user.name,
-      customerEmail: user.email,
-    })
+    .select(depositRowSelect)
     .from(deposits)
-    .innerJoin(planVersions, eq(planVersions.id, deposits.planVersionId))
-    .innerJoin(plans, eq(plans.id, planVersions.planId))
+    .leftJoin(plans, eq(plans.id, deposits.planId))
     .innerJoin(user, eq(user.id, deposits.userId))
     .where(sql`${deposits.status} <> 'canceled'`)
     .orderBy(desc(deposits.createdAt), desc(deposits.id))
     .limit(limit);
 
   const list: AdminDepositRow[] = [];
-  for (const { deposit, planName, customerName, customerEmail } of rows) {
-    const remaining = deposit.status === "succeeded" ? await remainingEurCents(db, deposit.id) : 0;
-    list.push({
-      id: deposit.id,
-      userId: deposit.userId,
-      customerName,
-      customerEmail,
-      planName,
-      isUpgrade: deposit.upgradesDepositId !== null,
-      amountEurCents: deposit.amountEurCents,
-      paymentMethod: deposit.paymentMethod,
-      status: deposit.status,
-      remainingEurCents: remaining,
-      createdAt: deposit.createdAt,
-      succeededAt: deposit.succeededAt,
-      refundRequestedAt: deposit.refundRequestedAt,
-      needsAction:
-        (deposit.refundRequestedAt !== null && remaining > 0) ||
-        (deposit.status === "pending" && deposit.paymentMethod === "bank_transfer"),
-    });
+  for (const row of rows) {
+    const paid = row.deposit.status === "succeeded";
+    list.push(toAdminRow(row, paid ? await remainingEurCents(db, row.deposit.id) : 0));
   }
   return list;
 }
 
 export interface AdminDepositDetail extends AdminDepositRow {
-  grantsBuyingPowerUsdCents: number;
+  depositUsdCents: number;
+  ecbRate: string | null;
+  fxMarginPercent: string | null;
+  appliedRate: string | null;
+  manualReference: string | null;
   paymentObjectId: string | null;
   checkoutSessionId: string | null;
   closedAt: Date | null;
@@ -98,8 +112,6 @@ export interface AdminDepositDetail extends AdminDepositRow {
   }[];
   /** Refunds sent to the provider but not confirmed yet; their money is held back. */
   pendingRefunds: { idempotencyKey: string; amountEurCents: number; createdAt: Date }[];
-  /** D2 default: a refund is blocked while bids are active or a won car is unpaid. */
-  refundBlocked: boolean;
 }
 
 export async function adminDepositDetail(
@@ -107,21 +119,15 @@ export async function adminDepositDetail(
   depositId: number,
 ): Promise<AdminDepositDetail | null> {
   const [row] = await db
-    .select({
-      deposit: deposits,
-      planName: plans.name,
-      customerName: user.name,
-      customerEmail: user.email,
-    })
+    .select(depositRowSelect)
     .from(deposits)
-    .innerJoin(planVersions, eq(planVersions.id, deposits.planVersionId))
-    .innerJoin(plans, eq(plans.id, planVersions.planId))
+    .leftJoin(plans, eq(plans.id, deposits.planId))
     .innerJoin(user, eq(user.id, deposits.userId))
     .where(eq(deposits.id, depositId));
   if (!row) return null;
   const { deposit } = row;
 
-  const [transactions, pending, refundBlocked] = await Promise.all([
+  const [transactions, pending] = await Promise.all([
     db
       .select({
         id: depositTransactions.id,
@@ -150,184 +156,89 @@ export async function adminDepositDetail(
           isNull(depositRefundRequests.completedAt),
         ),
       ),
-    hasOpenBids(db, deposit.userId),
   ]);
   const remaining = deposit.status === "succeeded" ? await remainingEurCents(db, deposit.id) : 0;
   const held = pending.reduce((sum, p) => sum + p.amountEurCents, 0);
 
   return {
-    id: deposit.id,
-    userId: deposit.userId,
-    customerName: row.customerName,
-    customerEmail: row.customerEmail,
-    planName: row.planName,
-    isUpgrade: deposit.upgradesDepositId !== null,
-    amountEurCents: deposit.amountEurCents,
-    grantsBuyingPowerUsdCents: deposit.grantsBuyingPowerUsdCents,
-    paymentMethod: deposit.paymentMethod,
-    status: deposit.status,
     // What staff can still refund, forfeit or apply: pending refunds are already spoken for.
-    remainingEurCents: Math.max(0, remaining - held),
-    createdAt: deposit.createdAt,
-    succeededAt: deposit.succeededAt,
-    refundRequestedAt: deposit.refundRequestedAt,
-    needsAction:
-      (deposit.refundRequestedAt !== null && remaining > 0) ||
-      (deposit.status === "pending" && deposit.paymentMethod === "bank_transfer"),
+    ...toAdminRow(row, Math.max(0, remaining - held)),
+    depositUsdCents: deposit.depositUsdCents,
+    ecbRate: deposit.ecbRate,
+    fxMarginPercent: deposit.fxMarginPercent,
+    appliedRate: deposit.appliedRate,
+    manualReference: deposit.manualReference,
     paymentObjectId: deposit.stripePaymentIntentId,
     checkoutSessionId: deposit.stripeCheckoutSessionId,
     closedAt: deposit.closedAt,
     transactions,
     pendingRefunds: pending,
-    refundBlocked,
   };
 }
 
-/* ───────────────────────────── Plans ───────────────────────────── */
+/* ───────────────────────────── Presets ───────────────────────────── */
 
-export interface PlanTerms {
-  depositEurCents: number;
-  buyingPowerUsdCents: number;
-  maxActiveBids: number;
-  /** null = no per-lot cap. */
-  maxBidPerLotUsdCents: number | null;
+export interface PresetTerms {
+  name: string;
+  limitUsdCents: number;
+  /** null = no cap on cars at once. */
+  activeLotsCountLimit: number | null;
+  sortOrder: number;
+  isActive: boolean;
 }
 
-export interface AdminPlanRow extends PlanTerms {
+export interface AdminPresetRow extends PresetTerms {
   planId: number;
   code: string;
-  name: string;
-  isPublic: boolean;
-  isActive: boolean;
-  sortOrder: number;
-  assignedUserEmail: string | null;
-  version: number;
-  versionFrom: Date;
 }
 
-/** Every plan, active or not, with the version in force now. */
-export async function adminPlanList(db: Db): Promise<AdminPlanRow[]> {
-  const rows = await db
-    .selectDistinctOn([planVersions.planId], {
+/** Every preset, active or not. */
+export async function adminPresetList(db: Db): Promise<AdminPresetRow[]> {
+  return db
+    .select({
       planId: plans.id,
       code: plans.code,
       name: plans.name,
-      isPublic: plans.isPublic,
-      isActive: plans.isActive,
+      limitUsdCents: plans.limitUsdCents,
+      activeLotsCountLimit: plans.activeLotsCountLimit,
       sortOrder: plans.sortOrder,
-      assignedUserEmail: user.email,
-      version: planVersions.version,
-      versionFrom: planVersions.effectiveFrom,
-      depositEurCents: planVersions.depositEurCents,
-      buyingPowerUsdCents: planVersions.buyingPowerUsdCents,
-      maxActiveBids: planVersions.maxActiveBids,
-      maxBidPerLotUsdCents: planVersions.maxBidPerLotUsdCents,
+      isActive: plans.isActive,
     })
-    .from(planVersions)
-    .innerJoin(plans, eq(plans.id, planVersions.planId))
-    .leftJoin(user, eq(user.id, plans.assignedUserId))
-    .where(inForceNow())
-    .orderBy(asc(planVersions.planId), desc(planVersions.version));
-  return rows.sort(
-    (a, b) =>
-      Number(b.isActive) - Number(a.isActive) ||
-      a.sortOrder - b.sortOrder ||
-      a.depositEurCents - b.depositEurCents,
-  );
+    .from(plans)
+    .orderBy(desc(plans.isActive), asc(plans.sortOrder), asc(plans.limitUsdCents));
 }
 
-function inForceNow() {
-  return and(
-    lte(planVersions.effectiveFrom, sql`now()`),
-    or(isNull(planVersions.effectiveTo), gt(planVersions.effectiveTo, sql`now()`)),
-  );
-}
-
-function checkTerms(terms: PlanTerms) {
-  const positive = [terms.depositEurCents, terms.buyingPowerUsdCents, terms.maxActiveBids];
-  if (
-    positive.some((n) => !Number.isSafeInteger(n) || n <= 0) ||
-    (terms.maxBidPerLotUsdCents !== null &&
-      (!Number.isSafeInteger(terms.maxBidPerLotUsdCents) || terms.maxBidPerLotUsdCents <= 0))
-  ) {
-    throw new BillingError("INVALID_PLAN_TERMS");
-  }
-}
-
-const sameTerms = (a: PlanTerms, b: PlanTerms) =>
-  a.depositEurCents === b.depositEurCents &&
-  a.buyingPowerUsdCents === b.buyingPowerUsdCents &&
-  a.maxActiveBids === b.maxActiveBids &&
-  a.maxBidPerLotUsdCents === b.maxBidPerLotUsdCents;
-
-export interface SavePlanInput extends PlanTerms {
-  planId: number;
-  name: string;
-  sortOrder: number;
-  isActive: boolean;
-  adminUserId: string;
+function checkPreset(terms: PresetTerms): PresetTerms {
+  const name = terms.name.trim();
+  const count = terms.activeLotsCountLimit;
+  const valid =
+    name.length > 0 &&
+    Number.isSafeInteger(terms.limitUsdCents) &&
+    terms.limitUsdCents > 0 &&
+    Number.isSafeInteger(terms.sortOrder) &&
+    (count === null || (Number.isSafeInteger(count) && count > 0));
+  if (!valid) throw new BillingError("INVALID_PLAN_TERMS");
+  return { ...terms, name };
 }
 
 /**
- * Saves a plan from /admin. New terms close the version in force and start the next one now;
- * deposits already paid keep the version they were paid under. Name, order and the active switch
- * are plain plan fields. Returns the version in force afterwards.
+ * Saves a preset from /admin. Deposits keep the limit and price they were paid at, so an edit
+ * changes only what new customers see.
  */
-export async function savePlan(db: Db, input: SavePlanInput): Promise<number> {
-  checkTerms(input);
-  const name = input.name.trim();
-  if (!name) throw new BillingError("INVALID_PLAN_TERMS");
-  return db.transaction(async (tx) => {
+export async function savePreset(
+  db: Db,
+  input: PresetTerms & { planId: number; adminUserId: string },
+): Promise<void> {
+  const terms = checkPreset(input);
+  await db.transaction(async (tx) => {
     const [plan] = await tx.select().from(plans).where(eq(plans.id, input.planId)).for("update");
     if (!plan) throw new BillingError("PLAN_NOT_AVAILABLE");
-    const [current] = await tx
-      .select()
-      .from(planVersions)
-      .where(and(eq(planVersions.planId, plan.id), inForceNow()))
-      .orderBy(desc(planVersions.version))
-      .limit(1);
-    if (!current) throw new Error(`Plan ${plan.id} has no version in force`);
-
-    let version = current.version;
-    if (!sameTerms(current, input)) {
-      const [latest] = await tx
-        .select({ version: sql<number>`max(${planVersions.version})` })
-        .from(planVersions)
-        .where(eq(planVersions.planId, plan.id));
-      version = Number(latest?.version ?? current.version) + 1;
-      await tx
-        .update(planVersions)
-        .set({ effectiveTo: sql`now()` })
-        .where(eq(planVersions.id, current.id));
-      await tx.insert(planVersions).values({
-        planId: plan.id,
-        version,
-        depositEurCents: input.depositEurCents,
-        buyingPowerUsdCents: input.buyingPowerUsdCents,
-        maxActiveBids: input.maxActiveBids,
-        maxBidPerLotUsdCents: input.maxBidPerLotUsdCents,
-        createdBy: input.adminUserId,
-      });
-    }
     await tx
       .update(plans)
-      .set({ name, sortOrder: input.sortOrder, isActive: input.isActive })
+      .set({ ...terms, updatedAt: sql`now()` })
       .where(eq(plans.id, plan.id));
-
-    const before = {
-      name: plan.name,
-      sortOrder: plan.sortOrder,
-      isActive: plan.isActive,
-      version: current.version,
-      ...pickTerms(current),
-    };
-    const after = {
-      name,
-      sortOrder: input.sortOrder,
-      isActive: input.isActive,
-      version,
-      ...pickTerms(input),
-    };
+    const before = pickPreset(plan);
+    const after = pickPreset(terms);
     if (JSON.stringify(before) !== JSON.stringify(after)) {
       await tx.insert(auditLog).values({
         actorUserId: input.adminUserId,
@@ -338,80 +249,55 @@ export async function savePlan(db: Db, input: SavePlanInput): Promise<number> {
         after,
       });
     }
-    return version;
   });
 }
 
-const pickTerms = (t: PlanTerms): PlanTerms => ({
-  depositEurCents: t.depositEurCents,
-  buyingPowerUsdCents: t.buyingPowerUsdCents,
-  maxActiveBids: t.maxActiveBids,
-  maxBidPerLotUsdCents: t.maxBidPerLotUsdCents,
+const pickPreset = (p: PresetTerms): PresetTerms => ({
+  name: p.name,
+  limitUsdCents: p.limitUsdCents,
+  activeLotsCountLimit: p.activeLotsCountLimit,
+  sortOrder: p.sortOrder,
+  isActive: p.isActive,
 });
 
-export interface CreatePlanInput extends PlanTerms {
-  name: string;
-  sortOrder: number;
-  /** A custom plan, visible only to this customer (plan "2.2 dealers"). Empty = public plan. */
-  assignedUserEmail: string | null;
-  adminUserId: string;
+/** A URL-safe code from a name: "Pro dealer" → "pro-dealer", unique among the presets. */
+async function uniqueCode(db: Db, name: string): Promise<string> {
+  const base =
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "plan";
+  const taken = new Set(
+    (
+      await db
+        .select({ code: plans.code })
+        .from(plans)
+        .where(or(eq(plans.code, base), sql`${plans.code} like ${`${base}-%`}`))
+    ).map((p) => p.code),
+  );
+  let code = base;
+  for (let n = 2; taken.has(code); n++) code = `${base}-${n}`;
+  return code;
 }
 
-/** Adds a public plan, or a custom plan for one customer. Returns the new plan's ID. */
-export async function createPlan(db: Db, input: CreatePlanInput): Promise<number> {
-  checkTerms(input);
-  const name = input.name.trim();
-  if (!name) throw new BillingError("INVALID_PLAN_TERMS");
+/** Adds a preset. Returns its ID. */
+export async function createPreset(
+  db: Db,
+  input: PresetTerms & { adminUserId: string },
+): Promise<number> {
+  const terms = checkPreset(input);
+  const code = await uniqueCode(db, terms.name);
   return db.transaction(async (tx) => {
-    let assignedUserId: string | null = null;
-    const email = input.assignedUserEmail?.trim().toLowerCase();
-    if (email) {
-      const [customer] = await tx
-        .select({ id: user.id })
-        .from(user)
-        .where(eq(sql`lower(${user.email})`, email));
-      if (!customer) throw new BillingError("CUSTOMER_NOT_FOUND");
-      assignedUserId = customer.id;
-    }
-    const slug =
-      name
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "") || "plan";
-    const base = assignedUserId ? `custom-${slug}` : slug;
-    const taken = new Set(
-      (
-        await tx
-          .select({ code: plans.code })
-          .from(plans)
-          .where(or(eq(plans.code, base), sql`${plans.code} like ${`${base}-%`}`))
-      ).map((p) => p.code),
-    );
-    let code = base;
-    for (let n = 2; taken.has(code); n++) code = `${base}-${n}`;
-
     const [plan] = await tx
       .insert(plans)
-      .values({
-        code,
-        name,
-        isPublic: assignedUserId === null,
-        assignedUserId,
-        sortOrder: input.sortOrder,
-      })
+      .values({ code, ...terms })
       .returning({ id: plans.id });
-    await tx.insert(planVersions).values({
-      planId: plan!.id,
-      version: 1,
-      ...pickTerms(input),
-      createdBy: input.adminUserId,
-    });
     await tx.insert(auditLog).values({
       actorUserId: input.adminUserId,
       action: "plan.create",
       entityType: "plan",
       entityId: String(plan!.id),
-      after: { code, name, assignedUserId, sortOrder: input.sortOrder, ...pickTerms(input) },
+      after: { code, ...pickPreset(terms) },
     });
     return plan!.id;
   });
