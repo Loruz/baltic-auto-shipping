@@ -18,6 +18,7 @@
     "db:generate": "pnpm --filter @bas/db db:generate",
     "db:migrate": "pnpm --filter @bas/db db:migrate",
     "db:reset": "pnpm --filter @bas/db db:reset",
+    "db:seed:demo": "pnpm --filter @bas/web seed:demo",
     "db:dbml": "pnpm --filter @bas/db db:dbml",
     "db:constraint-tests": "pnpm --filter @bas/db db:constraint-tests",
     "lots:load-fixtures": "pnpm --filter @bas/worker lots:load-fixtures"

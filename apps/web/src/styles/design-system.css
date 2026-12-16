@@ -966,7 +966,14 @@
   color: var(--ds-brand);
   background: var(--ds-brand-soft);
 }
-.bas-tab[aria-selected="true"] {
+/* Tabs that are links (a page per tab) mark the current one with aria-current. */
+a.bas-tab {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+.bas-tab[aria-selected="true"],
+.bas-tab[aria-current="page"] {
   background: var(--ds-brand);
   color: var(--ds-on-brand);
 }

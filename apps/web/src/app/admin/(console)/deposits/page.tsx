@@ -2,6 +2,7 @@ import { adminDepositList } from "@bas/billing";
 import Link from "next/link";
 import { randomUUID } from "node:crypto";
 import { AdminNotice } from "@/components/admin/AdminNotice";
+import { AdminTabs } from "@/components/admin/AdminTabs";
 import { DEPOSIT_STATUS, paymentMethodLabel } from "@/components/admin/deposit-labels";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,14 +27,20 @@ export default async function DepositsPage({ searchParams }: PageProps<"/admin/d
     <section className="space-y-4">
       <h1 className="text-heading-l">Deposits</h1>
       <AdminNotice error={error} />
-      <nav className="flex gap-2 text-body-strong">
-        <Tab href="/admin/deposits" active={show !== "all"}>
-          Needs action ({attention.length})
-        </Tab>
-        <Tab href="/admin/deposits?show=all" active={show === "all"}>
-          All ({all.length})
-        </Tab>
-      </nav>
+      <AdminTabs
+        tabs={[
+          {
+            href: "/admin/deposits",
+            label: `Needs action (${attention.length})`,
+            active: show !== "all",
+          },
+          {
+            href: "/admin/deposits?show=all",
+            label: `All (${all.length})`,
+            active: show === "all",
+          },
+        ]}
+      />
       {rows.length === 0 ? (
         <p className="text-ink-muted">
           {show === "all" ? "No deposits yet." : "Nothing needs action right now."}
@@ -133,25 +140,5 @@ function Field({
       <Label htmlFor={id}>{label}</Label>
       <Input id={id} required {...input} />
     </div>
-  );
-}
-
-function Tab({
-  href,
-  active,
-  children,
-}: {
-  href: "/admin/deposits" | "/admin/deposits?show=all";
-  active: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <Link
-      href={href}
-      aria-current={active ? "page" : undefined}
-      className={`rounded-sm px-3 py-1 ${active ? "bg-brand text-white" : "text-brand hover:bg-brand-soft"}`}
-    >
-      {children}
-    </Link>
   );
 }

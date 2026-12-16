@@ -4,15 +4,21 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./links": "./src/links.ts",
+    "./demo": "./src/demo.ts"
   },
   "scripts": {
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run"
   },
   "dependencies": {
-    "@bas/db": "workspace:*"
+    "@bas/billing": "workspace:*",
+    "@bas/customers": "workspace:*",
+    "@bas/db": "workspace:*",
+    "@bas/notifications": "workspace:*",
+    "drizzle-orm": "0.45.4"
   },
   "devDependencies": {
     "@bas/config": "workspace:*",

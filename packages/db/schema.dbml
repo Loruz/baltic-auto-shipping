@@ -1,6 +1,13 @@
+enum access_request_status {
+  new
+  in_progress
+  granted
+  declined
+}
+
 enum actor_type {
   customer
-  operator
+  support
   admin
   system
   stripe
@@ -9,37 +16,6 @@ enum actor_type {
 enum auction_source {
   copart
   iaai
-}
-
-enum bid_payment_status {
-  not_required
-  pending
-  paid
-  overdue
-  forfeited
-}
-
-enum bid_status {
-  pending
-  locked
-  placed
-  won_pending_approval
-  won
-  lost
-  not_placed
-  cancelled
-  outbid
-}
-
-enum buying_power_entry_kind {
-  grant
-  revoke
-  reserve
-  release
-  consume
-  restore
-  adjust_up
-  adjust_down
 }
 
 enum customer_type {
@@ -60,9 +36,6 @@ enum deposit_tx_kind {
   refund
   forfeit
   apply_to_purchase
-  dispute_opened
-  dispute_won
-  dispute_lost
 }
 
 enum export_status {
@@ -87,6 +60,13 @@ enum kyc_status {
   resubmission_requested
   expired
   abandoned
+}
+
+enum limit_entry_kind {
+  grant
+  revoke
+  adjust_up
+  adjust_down
 }
 
 enum lot_status {
@@ -122,6 +102,7 @@ enum odometer_brand {
 enum payment_method {
   card
   bank_transfer
+  manual
 }
 
 enum port_kind {
@@ -157,6 +138,7 @@ enum sync_status {
 enum tx_origin {
   platform
   stripe_dashboard
+  manual
   system
 }
 
@@ -166,6 +148,32 @@ enum vehicle_type {
   truck
   atv
   other
+}
+
+enum won_car_status {
+  unsettled
+  settled
+  closed_forfeit
+  cancelled
+}
+
+table access_requests {
+  id bigint [pk, not null]
+  user_id text [not null]
+  auction text [not null]
+  note text
+  status access_request_status [not null, default: 'new']
+  granted_account_id text
+  staff_notes text
+  handled_by text
+  handled_at "timestamp with time zone"
+  created_at "timestamp with time zone" [not null, default: `now()`]
+  updated_at "timestamp with time zone" [not null, default: `now()`]
+
+  indexes {
+    created_at [name: 'access_requests_open_idx']
+    user_id [name: 'access_requests_user_idx']
+  }
 }
 
 table account {
@@ -185,6 +193,28 @@ table account {
 
   indexes {
     user_id [name: 'account_user_idx']
+  }
+}
+
+table auction_bids {
+  id bigint [pk, not null]
+  external_id text [not null, unique]
+  user_id text [not null]
+  provider text [not null]
+  provider_region text
+  lot_number text [not null]
+  lot_id bigint
+  amount_usd_cents bigint [not null]
+  bid_type text
+  auction_phase text
+  app text
+  auction_account text
+  captured_at "timestamp with time zone" [not null]
+  created_at "timestamp with time zone" [not null, default: `now()`]
+
+  indexes {
+    (user_id, captured_at) [name: 'auction_bids_user_idx']
+    (provider, lot_number) [name: 'auction_bids_lot_idx']
   }
 }
 
@@ -221,82 +251,23 @@ table audit_log {
   }
 }
 
-table bid_events {
-  id bigint [pk, not null]
-  bid_id bigint [not null]
-  from_status bid_status
-  to_status bid_status [not null]
-  from_amount_usd_cents bigint
-  to_amount_usd_cents bigint
-  actor_type actor_type [not null]
-  actor_id text
-  reason text
-  created_at "timestamp with time zone" [not null, default: `now()`]
-
-  indexes {
-    (bid_id, created_at) [name: 'bid_events_bid_idx']
-  }
-}
-
-table bids {
-  id bigint [pk, not null]
-  user_id text [not null]
-  lot_id bigint [not null]
-  max_bid_usd_cents bigint [not null]
-  is_buy_now boolean [not null, default: false]
-  status bid_status [not null, default: 'pending']
-  sale_at_when_placed "timestamp with time zone"
-  cutoff_at "timestamp with time zone"
-  lot_snapshot jsonb [not null]
-  quote_id bigint
-  plan_version_id bigint
-  terms_version text [not null]
-  placed_by text
-  placed_at "timestamp with time zone"
-  final_price_usd_cents bigint
-  result_at "timestamp with time zone"
-  result_set_by text
-  payment_status bid_payment_status [not null, default: 'not_required']
-  payment_due_at "timestamp with time zone"
-  paid_marked_at "timestamp with time zone"
-  outbid_by_bid_id bigint
-  idempotency_key text [not null, unique]
-  created_at "timestamp with time zone" [not null, default: `now()`]
-  updated_at "timestamp with time zone" [not null, default: `now()`]
-
-  indexes {
-    lot_id [name: 'bids_one_active_per_lot_uq', unique]
-    (user_id, status) [name: 'bids_user_status_idx']
-    (status, cutoff_at) [name: 'bids_status_cutoff_idx']
-    lot_id [name: 'bids_lot_idx']
-    
-  }
-}
-
-table buying_power_accounts {
+table bidmanager_customers {
   user_id text [pk, not null]
-  granted_usd_cents bigint [not null, default: 0]
-  reserved_usd_cents bigint [not null, default: 0]
-  consumed_usd_cents bigint [not null, default: 0]
-  plan_version_id bigint
-  updated_at "timestamp with time zone" [not null, default: `now()`]
-}
-
-table buying_power_entries {
-  id bigint [pk, not null]
-  user_id text [not null]
-  kind buying_power_entry_kind [not null]
-  amount_usd_cents bigint [not null]
-  deposit_id bigint
-  bid_id bigint
-  actor_type actor_type [not null]
-  actor_id text
-  reason text
-  idempotency_key text [unique]
+  external_id text [unique]
+  code text
+  wanted_version integer [not null, default: 1]
+  pushed_version integer [not null, default: 0]
+  pushed_at "timestamp with time zone"
+  pushed_active boolean
+  pushed_limits jsonb
+  last_error text
+  attempts integer [not null, default: 0]
+  next_attempt_at "timestamp with time zone" [not null, default: `now()`]
   created_at "timestamp with time zone" [not null, default: `now()`]
+  updated_at "timestamp with time zone" [not null, default: `now()`]
 
   indexes {
-    (user_id, created_at) [name: 'bp_entries_user_idx']
+    next_attempt_at [name: 'bidmanager_customers_behind_idx']
     
   }
 }
@@ -308,18 +279,26 @@ table customer_profiles {
   last_name text
   company_name text
   company_code text
+  contact_person text
   vat_number text
   vat_verified_at "timestamp with time zone"
-  country char(2)
+  street text
   city text
-  address text
+  postcode text
+  country char(2)
   phone text
   phone_verified_at "timestamp with time zone"
+  invoice_details_locked_at "timestamp with time zone"
+  terms_version text
+  terms_accepted_at "timestamp with time zone"
   locale text [not null, default: 'lt']
   stripe_customer_id text [unique]
   kyc_approved_at "timestamp with time zone"
-  bidding_blocked_at "timestamp with time zone"
-  bidding_blocked_reason text
+  suspended_at "timestamp with time zone"
+  suspended_reason text
+  deposit_percent_override "numeric(5, 2)"
+  max_limit_usd_cents_override bigint
+  active_lots_count_override integer
   broker_notes text
   created_at "timestamp with time zone" [not null, default: `now()`]
   updated_at "timestamp with time zone" [not null, default: `now()`]
@@ -329,12 +308,17 @@ table deposit_refund_requests {
   idempotency_key text [pk, not null]
   deposit_id bigint [not null]
   amount_eur_cents bigint [not null]
+  bidding_version integer [not null]
   created_by text [not null]
   created_at "timestamp with time zone" [not null, default: `now()`]
+  sent_at "timestamp with time zone"
   completed_at "timestamp with time zone"
+  cancelled_at "timestamp with time zone"
+  cancelled_by text
 
   indexes {
     deposit_id [name: 'deposit_refund_requests_pending_idx']
+    
     
   }
 }
@@ -346,7 +330,6 @@ table deposit_transactions {
   origin tx_origin [not null]
   amount_eur_cents bigint [not null]
   stripe_object_id text
-  bid_id bigint
   idempotency_key text [unique]
   reason text
   created_by text
@@ -363,16 +346,21 @@ table deposit_transactions {
 table deposits {
   id bigint [pk, not null]
   user_id text [not null]
-  plan_version_id bigint [not null]
-  upgrades_deposit_id bigint
+  plan_id bigint
+  grants_limit_usd_cents bigint [not null]
+  deposit_usd_cents bigint [not null]
+  ecb_rate "numeric(14, 6)"
+  fx_margin_percent "numeric(5, 2)"
+  applied_rate "numeric(14, 6)"
   amount_eur_cents bigint [not null]
-  grants_buying_power_usd_cents bigint [not null]
   status deposit_status [not null, default: 'pending']
   payment_method payment_method
   stripe_checkout_session_id text [unique]
   stripe_payment_intent_id text [unique]
+  manual_reference text
+  idempotency_key text [unique]
+  recorded_by text
   succeeded_at "timestamp with time zone"
-  refund_requested_at "timestamp with time zone"
   closed_at "timestamp with time zone"
   created_at "timestamp with time zone" [not null, default: `now()`]
   updated_at "timestamp with time zone" [not null, default: `now()`]
@@ -380,7 +368,50 @@ table deposits {
   indexes {
     user_id [name: 'deposits_user_idx']
     
+    
   }
+}
+
+table fake_bm_bids {
+  id text [pk, not null]
+  customer_id text [not null]
+  provider text [not null]
+  provider_region text [not null]
+  lot_number text [not null]
+  bid integer [not null]
+  type text [not null]
+  auction_phase text [not null]
+  captured_at "timestamp with time zone" [not null, default: `now()`]
+}
+
+table fake_bm_customers {
+  id text [pk, not null]
+  name text [not null]
+  email text
+  phone_number text
+  address text
+  code text [not null, unique]
+  active boolean [not null, default: true]
+  bid_limits jsonb
+  account_ids jsonb [not null, default: `[]`]
+  created_at "timestamp with time zone" [not null, default: `now()`]
+}
+
+table fake_bm_invoices {
+  id text [pk, not null]
+  customer_id text [not null]
+  provider text [not null]
+  provider_region text [not null]
+  lot_number text [not null]
+  vin text
+  lot jsonb
+  bid integer [not null]
+  total integer [not null]
+  due integer [not null]
+  due_date "timestamp with time zone" [not null]
+  open boolean [not null, default: true]
+  canceled boolean [not null, default: false]
+  created_at "timestamp with time zone" [not null, default: `now()`]
 }
 
 table favorites {
@@ -439,6 +470,30 @@ table kyc_checks {
   indexes {
     (provider, provider_session_id) [name: 'kyc_provider_session_uq', unique]
     user_id [name: 'kyc_user_idx']
+  }
+}
+
+table limit_accounts {
+  user_id text [pk, not null]
+  granted_usd_cents bigint [not null, default: 0]
+  updated_at "timestamp with time zone" [not null, default: `now()`]
+}
+
+table limit_entries {
+  id bigint [pk, not null]
+  user_id text [not null]
+  kind limit_entry_kind [not null]
+  amount_usd_cents bigint [not null]
+  deposit_id bigint
+  actor_type actor_type [not null]
+  actor_id text
+  reason text
+  idempotency_key text [unique]
+  created_at "timestamp with time zone" [not null, default: `now()`]
+
+  indexes {
+    (user_id, created_at) [name: 'limit_entries_user_idx']
+    
   }
 }
 
@@ -517,7 +572,6 @@ table notifications {
   status notification_status [not null, default: 'queued']
   attempts integer [not null, default: 0]
   last_error text
-  bid_id bigint
   next_attempt_at "timestamp with time zone" [not null, default: `now()`]
   created_at "timestamp with time zone" [not null, default: `now()`]
   sent_at "timestamp with time zone"
@@ -543,35 +597,17 @@ table ocean_rates {
   }
 }
 
-table plan_versions {
-  id bigint [pk, not null]
-  plan_id bigint [not null]
-  version integer [not null]
-  deposit_eur_cents bigint [not null]
-  buying_power_usd_cents bigint [not null]
-  max_active_bids integer [not null]
-  max_bid_per_lot_usd_cents bigint
-  stripe_price_id text
-  effective_from "timestamp with time zone" [not null, default: `now()`]
-  effective_to "timestamp with time zone"
-  created_by text
-  created_at "timestamp with time zone" [not null, default: `now()`]
-
-  indexes {
-    (plan_id, version) [name: 'plan_versions_plan_version_uq', unique]
-    
-  }
-}
-
 table plans {
   id bigint [pk, not null]
   code text [not null, unique]
   name text [not null]
+  limit_usd_cents bigint [not null]
+  active_lots_count_limit integer
   is_public boolean [not null, default: true]
   is_active boolean [not null, default: true]
-  assigned_user_id text
   sort_order integer [not null, default: 0]
   created_at "timestamp with time zone" [not null, default: `now()`]
+  updated_at "timestamp with time zone" [not null, default: `now()`]
 }
 
 table ports {
@@ -581,20 +617,6 @@ table ports {
   country char(2) [not null]
   kind port_kind [not null]
   is_active boolean [not null, default: true]
-}
-
-table quotes {
-  id bigint [pk, not null]
-  lot_id bigint
-  user_id text
-  bid_usd_cents bigint [not null]
-  rate_card_id bigint [not null]
-  fx_rate_date date [not null]
-  fx_rate "numeric(14, 6)" [not null]
-  inputs jsonb [not null]
-  lines jsonb [not null]
-  total_eur_cents bigint
-  created_at "timestamp with time zone" [not null, default: `now()`]
 }
 
 table rate_cards {
@@ -781,6 +803,39 @@ table verification {
   }
 }
 
+table won_cars {
+  id bigint [pk, not null]
+  invoice_external_id text [not null, unique]
+  user_id text [not null]
+  provider text [not null]
+  provider_region text
+  lot_number text [not null]
+  lot_id bigint
+  vin text
+  title text
+  image_url text
+  bid_usd_cents bigint [not null]
+  invoice_total_usd_cents bigint
+  due_usd_cents bigint
+  due_at "timestamp with time zone"
+  invoice_open boolean [not null, default: true]
+  invoice_status text
+  invoice_lot jsonb
+  status won_car_status [not null, default: 'unsettled']
+  settled_at "timestamp with time zone"
+  settled_by text
+  closed_at "timestamp with time zone"
+  close_reason text
+  overdue_alerted_at "timestamp with time zone"
+  created_at "timestamp with time zone" [not null, default: `now()`]
+  updated_at "timestamp with time zone" [not null, default: `now()`]
+
+  indexes {
+    (user_id, status) [name: 'won_cars_user_idx']
+    
+  }
+}
+
 table yards {
   id bigint [pk, not null]
   source auction_source [not null]
@@ -799,37 +854,21 @@ table yards {
   }
 }
 
+ref access_requests_user_id_user_id_fk: access_requests.user_id > user.id [delete: no action, update: no action]
+
+ref access_requests_handled_by_user_id_fk: access_requests.handled_by > user.id [delete: no action, update: no action]
+
 ref account_user_id_user_id_fk: account.user_id > user.id [delete: cascade, update: no action]
+
+ref auction_bids_user_id_user_id_fk: auction_bids.user_id > user.id [delete: no action, update: no action]
+
+ref auction_bids_lot_id_lots_id_fk: auction_bids.lot_id > lots.id [delete: no action, update: no action]
 
 ref auction_fee_bands_rate_card_id_rate_cards_id_fk: auction_fee_bands.rate_card_id > rate_cards.id [delete: cascade, update: no action]
 
 ref audit_log_actor_user_id_user_id_fk: audit_log.actor_user_id > user.id [delete: no action, update: no action]
 
-ref bid_events_bid_id_bids_id_fk: bid_events.bid_id > bids.id [delete: no action, update: no action]
-
-ref bids_user_id_user_id_fk: bids.user_id > user.id [delete: no action, update: no action]
-
-ref bids_lot_id_lots_id_fk: bids.lot_id > lots.id [delete: no action, update: no action]
-
-ref bids_quote_id_quotes_id_fk: bids.quote_id > quotes.id [delete: no action, update: no action]
-
-ref bids_plan_version_id_plan_versions_id_fk: bids.plan_version_id > plan_versions.id [delete: no action, update: no action]
-
-ref bids_placed_by_user_id_fk: bids.placed_by > user.id [delete: no action, update: no action]
-
-ref bids_result_set_by_user_id_fk: bids.result_set_by > user.id [delete: no action, update: no action]
-
-ref bids_outbid_by_bid_id_bids_id_fk: bids.outbid_by_bid_id > bids.id [delete: no action, update: no action]
-
-ref buying_power_accounts_user_id_user_id_fk: buying_power_accounts.user_id > user.id [delete: no action, update: no action]
-
-ref buying_power_accounts_plan_version_id_plan_versions_id_fk: buying_power_accounts.plan_version_id > plan_versions.id [delete: no action, update: no action]
-
-ref buying_power_entries_user_id_buying_power_accounts_user_id_fk: buying_power_entries.user_id > buying_power_accounts.user_id [delete: no action, update: no action]
-
-ref buying_power_entries_deposit_id_deposits_id_fk: buying_power_entries.deposit_id > deposits.id [delete: no action, update: no action]
-
-ref buying_power_entries_bid_id_bids_id_fk: buying_power_entries.bid_id > bids.id [delete: no action, update: no action]
+ref bidmanager_customers_user_id_user_id_fk: bidmanager_customers.user_id > user.id [delete: no action, update: no action]
 
 ref customer_profiles_user_id_user_id_fk: customer_profiles.user_id > user.id [delete: cascade, update: no action]
 
@@ -837,17 +876,21 @@ ref deposit_refund_requests_deposit_id_deposits_id_fk: deposit_refund_requests.d
 
 ref deposit_refund_requests_created_by_user_id_fk: deposit_refund_requests.created_by > user.id [delete: no action, update: no action]
 
-ref deposit_transactions_deposit_id_deposits_id_fk: deposit_transactions.deposit_id > deposits.id [delete: no action, update: no action]
+ref deposit_refund_requests_cancelled_by_user_id_fk: deposit_refund_requests.cancelled_by > user.id [delete: no action, update: no action]
 
-ref deposit_transactions_bid_id_bids_id_fk: deposit_transactions.bid_id > bids.id [delete: no action, update: no action]
+ref deposit_transactions_deposit_id_deposits_id_fk: deposit_transactions.deposit_id > deposits.id [delete: no action, update: no action]
 
 ref deposit_transactions_created_by_user_id_fk: deposit_transactions.created_by > user.id [delete: no action, update: no action]
 
 ref deposits_user_id_user_id_fk: deposits.user_id > user.id [delete: no action, update: no action]
 
-ref deposits_plan_version_id_plan_versions_id_fk: deposits.plan_version_id > plan_versions.id [delete: no action, update: no action]
+ref deposits_plan_id_plans_id_fk: deposits.plan_id > plans.id [delete: no action, update: no action]
 
-ref deposits_upgrades_deposit_id_deposits_id_fk: deposits.upgrades_deposit_id > deposits.id [delete: no action, update: no action]
+ref deposits_recorded_by_user_id_fk: deposits.recorded_by > user.id [delete: no action, update: no action]
+
+ref fake_bm_bids_customer_id_fake_bm_customers_id_fk: fake_bm_bids.customer_id > fake_bm_customers.id [delete: no action, update: no action]
+
+ref fake_bm_invoices_customer_id_fake_bm_customers_id_fk: fake_bm_invoices.customer_id > fake_bm_customers.id [delete: no action, update: no action]
 
 ref favorites_user_id_user_id_fk: favorites.user_id > user.id [delete: cascade, update: no action]
 
@@ -856,6 +899,12 @@ ref favorites_lot_id_lots_id_fk: favorites.lot_id > lots.id [delete: cascade, up
 ref fixed_fees_rate_card_id_rate_cards_id_fk: fixed_fees.rate_card_id > rate_cards.id [delete: cascade, update: no action]
 
 ref kyc_checks_user_id_user_id_fk: kyc_checks.user_id > user.id [delete: cascade, update: no action]
+
+ref limit_accounts_user_id_user_id_fk: limit_accounts.user_id > user.id [delete: no action, update: no action]
+
+ref limit_entries_user_id_limit_accounts_user_id_fk: limit_entries.user_id > limit_accounts.user_id [delete: no action, update: no action]
+
+ref limit_entries_deposit_id_deposits_id_fk: limit_entries.deposit_id > deposits.id [delete: no action, update: no action]
 
 ref lot_raw_lot_id_lots_id_fk: lot_raw.lot_id > lots.id [delete: cascade, update: no action]
 
@@ -867,25 +916,11 @@ ref lots_yard_id_yards_id_fk: lots.yard_id > yards.id [delete: no action, update
 
 ref notifications_user_id_user_id_fk: notifications.user_id > user.id [delete: set null, update: no action]
 
-ref notifications_bid_id_bids_id_fk: notifications.bid_id > bids.id [delete: set null, update: no action]
-
 ref ocean_rates_rate_card_id_rate_cards_id_fk: ocean_rates.rate_card_id > rate_cards.id [delete: cascade, update: no action]
 
 ref ocean_rates_from_port_id_ports_id_fk: ocean_rates.from_port_id > ports.id [delete: no action, update: no action]
 
 ref ocean_rates_to_port_id_ports_id_fk: ocean_rates.to_port_id > ports.id [delete: no action, update: no action]
-
-ref plan_versions_plan_id_plans_id_fk: plan_versions.plan_id > plans.id [delete: no action, update: no action]
-
-ref plan_versions_created_by_user_id_fk: plan_versions.created_by > user.id [delete: no action, update: no action]
-
-ref plans_assigned_user_id_user_id_fk: plans.assigned_user_id > user.id [delete: no action, update: no action]
-
-ref quotes_lot_id_lots_id_fk: quotes.lot_id > lots.id [delete: no action, update: no action]
-
-ref quotes_user_id_user_id_fk: quotes.user_id > user.id [delete: no action, update: no action]
-
-ref quotes_rate_card_id_rate_cards_id_fk: quotes.rate_card_id > rate_cards.id [delete: no action, update: no action]
 
 ref rate_cards_published_by_user_id_fk: rate_cards.published_by > user.id [delete: no action, update: no action]
 
@@ -906,3 +941,9 @@ ref towing_rates_yard_id_yards_id_fk: towing_rates.yard_id > yards.id [delete: n
 ref towing_rates_port_id_ports_id_fk: towing_rates.port_id > ports.id [delete: no action, update: no action]
 
 ref two_factor_user_id_user_id_fk: two_factor.user_id > user.id [delete: cascade, update: no action]
+
+ref won_cars_user_id_user_id_fk: won_cars.user_id > user.id [delete: no action, update: no action]
+
+ref won_cars_lot_id_lots_id_fk: won_cars.lot_id > lots.id [delete: no action, update: no action]
+
+ref won_cars_settled_by_user_id_fk: won_cars.settled_by > user.id [delete: no action, update: no action]

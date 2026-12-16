@@ -1,19 +1,21 @@
 /**
  * Read models and preset editing for /admin (plan §5 "Deposits & payments", "Plans").
- * Money movements on a deposit stay in deposits.ts (refundDeposit, deductDeposit, manual payment).
+ * Money movements stay in deposits.ts (deductDeposit, manual payment) and refunds.ts.
  */
 import type { Db } from "@bas/db";
 import {
   auditLog,
+  bidmanagerCustomers,
   depositRefundRequests,
   depositTransactions,
   deposits,
   plans,
   user,
 } from "@bas/db/schema";
-import { and, asc, desc, eq, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, or, sql } from "drizzle-orm";
 import { BillingError } from "./errors.ts";
-import { remainingEurCents } from "./deposits.ts";
+import { pendingReservation, remainingEurCents } from "./deposits.ts";
+import { refundStage, type RefundStage } from "./refunds.ts";
 import type { PaymentMethod } from "./types.ts";
 
 type DepositStatus = (typeof deposits.$inferSelect)["status"];
@@ -72,14 +74,22 @@ function toAdminRow(
   };
 }
 
-/** Paid, pending and closed deposits, newest first. Abandoned checkouts are left out. */
-export async function adminDepositList(db: Db, { limit = 200 } = {}): Promise<AdminDepositRow[]> {
+/**
+ * Paid, pending and closed deposits, newest first; `userId` keeps one customer's. Abandoned
+ * checkouts are left out.
+ */
+export async function adminDepositList(
+  db: Db,
+  { limit = 200, userId }: { limit?: number; userId?: string } = {},
+): Promise<AdminDepositRow[]> {
   const rows = await db
     .select(depositRowSelect)
     .from(deposits)
     .leftJoin(plans, eq(plans.id, deposits.planId))
     .innerJoin(user, eq(user.id, deposits.userId))
-    .where(sql`${deposits.status} <> 'canceled'`)
+    .where(
+      and(sql`${deposits.status} <> 'canceled'`, userId ? eq(deposits.userId, userId) : undefined),
+    )
     .orderBy(desc(deposits.createdAt), desc(deposits.id))
     .limit(limit);
 
@@ -89,6 +99,15 @@ export async function adminDepositList(db: Db, { limit = 200 } = {}): Promise<Ad
     list.push(toAdminRow(row, paid ? await remainingEurCents(db, row.deposit.id) : 0));
   }
   return list;
+}
+
+/** Whose deposit this is, or null if there is no such deposit. */
+export async function depositOwner(db: Db, depositId: number): Promise<string | null> {
+  const [row] = await db
+    .select({ userId: deposits.userId })
+    .from(deposits)
+    .where(eq(deposits.id, depositId));
+  return row?.userId ?? null;
 }
 
 export interface AdminDepositDetail extends AdminDepositRow {
@@ -110,8 +129,14 @@ export interface AdminDepositDetail extends AdminDepositRow {
     createdBy: string | null;
     createdAt: Date;
   }[];
-  /** Refunds sent to the provider but not confirmed yet; their money is held back. */
-  pendingRefunds: { idempotencyKey: string; amountEurCents: number; createdAt: Date }[];
+  /** Refund reservations not completed or cancelled yet; their money is held back. */
+  pendingRefunds: {
+    idempotencyKey: string;
+    amountEurCents: number;
+    createdAt: Date;
+    sentAt: Date | null;
+    stage: RefundStage;
+  }[];
 }
 
 export async function adminDepositDetail(
@@ -148,14 +173,13 @@ export async function adminDepositDetail(
         idempotencyKey: depositRefundRequests.idempotencyKey,
         amountEurCents: depositRefundRequests.amountEurCents,
         createdAt: depositRefundRequests.createdAt,
+        sentAt: depositRefundRequests.sentAt,
+        confirmed: sql<boolean>`coalesce(${bidmanagerCustomers.pushedVersion} >= ${depositRefundRequests.biddingVersion}, false)`,
       })
       .from(depositRefundRequests)
-      .where(
-        and(
-          eq(depositRefundRequests.depositId, depositId),
-          isNull(depositRefundRequests.completedAt),
-        ),
-      ),
+      .leftJoin(bidmanagerCustomers, eq(bidmanagerCustomers.userId, deposit.userId))
+      .where(and(eq(depositRefundRequests.depositId, depositId), pendingReservation))
+      .orderBy(asc(depositRefundRequests.createdAt)),
   ]);
   const remaining = deposit.status === "succeeded" ? await remainingEurCents(db, deposit.id) : 0;
   const held = pending.reduce((sum, p) => sum + p.amountEurCents, 0);
@@ -172,7 +196,10 @@ export async function adminDepositDetail(
     checkoutSessionId: deposit.stripeCheckoutSessionId,
     closedAt: deposit.closedAt,
     transactions,
-    pendingRefunds: pending,
+    pendingRefunds: pending.map(({ confirmed, ...request }) => ({
+      ...request,
+      stage: refundStage({ confirmed, manual: !deposit.stripePaymentIntentId }),
+    })),
   };
 }
 

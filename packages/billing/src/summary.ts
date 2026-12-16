@@ -2,7 +2,7 @@
  * Read models for the customer pages (plans, get bidding access, account) and /admin.
  * They only read; every change goes through deposits.ts.
  */
-import type { Db } from "@bas/db";
+import type { Db, Tx } from "@bas/db";
 import { customerProfiles, deposits, plans } from "@bas/db/schema";
 import { readSettings } from "@bas/db/settings";
 import { latestFxRate } from "@bas/pricing/server";
@@ -28,7 +28,7 @@ export interface Preset extends PresetLimit {
 }
 
 /** The active public presets, smallest limit first. */
-export async function activePresets(db: Db): Promise<Preset[]> {
+export async function activePresets(db: Db | Tx): Promise<Preset[]> {
   return db
     .select({
       planId: plans.id,

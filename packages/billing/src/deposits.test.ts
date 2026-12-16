@@ -18,6 +18,7 @@ import {
   plans,
   siteSettings,
   stripeEvents,
+  wonCars,
 } from "@bas/db/schema";
 import { openScratchDatabase } from "@bas/db/testing";
 import { BROKER_RECIPIENT_SETTINGS } from "@bas/notifications";
@@ -34,11 +35,16 @@ import {
   limitSummary,
   processStripeEvents,
   recordManualPayment,
-  refundDeposit,
+  cancelRefund,
+  pendingRefundsUsdCents,
+  recordManualRefund,
   remainingEurCents,
+  reserveRefund,
+  sendConfirmedRefunds,
   startCheckout,
   storeStripeEvent,
   type BillingErrorCode,
+  type OpenCommitments,
 } from "./index.ts";
 import { createCustomer, seedEcbRate, type CustomerSetup } from "./test-support.ts";
 
@@ -47,14 +53,6 @@ const baseUrl = process.env.DATABASE_URL;
 /** €969.00, the Standard preset's deposit at the test rate. */
 const STANDARD_EUR = 96_900;
 const STANDARD_USD = 1_000_000;
-
-function gate() {
-  let resolve!: () => void;
-  const promise = new Promise<void>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
 
 describe.skipIf(!baseUrl)("deposits against Postgres", () => {
   let db: Db;
@@ -136,6 +134,20 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
           sql`${notifications.payload}->>'alert' = ${alert}`,
         ),
       );
+
+  /** No won cars and no active bids: nothing blocks a refund. */
+  const NONE: OpenCommitments = { unsettledWonCars: 0, activeBidsUsdCents: 0 };
+  const refundAction = (depositId: number, userId: string) => ({
+    depositId,
+    adminUserId: userId,
+    idempotencyKey: randomUUID(),
+    commitments: NONE,
+  });
+  /** What the bidmanager.push job records once BidManager confirms the latest state. */
+  const confirmBidManager = (userId: string) =>
+    db.execute(
+      sql`update bidmanager_customers set pushed_version = wanted_version where user_id = ${userId}`,
+    );
 
   async function expectCode(promise: Promise<unknown>, code: BillingErrorCode) {
     await expect(promise).rejects.toSatisfy(
@@ -277,13 +289,26 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
     expect(await grants(userId)).toHaveLength(1);
   });
 
-  it("a refund from /admin plus its webhook leaves one refund row and revokes once", async () => {
+  it("a refund waits for BidManager, then the worker refunds once; its webhook changes nothing", async () => {
     const userId = await customer();
     const deposit = await payByCard(userId);
-    const action = { depositId: deposit.id, adminUserId: userId, idempotencyKey: randomUUID() };
+    const action = refundAction(deposit.id, userId);
+    const spy = vi.spyOn(provider, "refund");
+    try {
+      await reserveRefund(db, action);
+      await reserveRefund(db, action); // double click: one reservation
+      // The reservation takes the limit off at once, before any money moves.
+      expect(await pendingRefundsUsdCents(db, userId)).toBe(STANDARD_USD);
+      expect(await sendConfirmedRefunds(db, provider)).toEqual({ sent: 0, failed: [] });
+      expect(spy).not.toHaveBeenCalled();
 
-    await refundDeposit(db, provider, action);
-    await refundDeposit(db, provider, action).catch(() => {}); // double click: nothing left
+      await confirmBidManager(userId);
+      expect((await sendConfirmedRefunds(db, provider)).sent).toBe(1);
+      expect((await sendConfirmedRefunds(db, provider)).sent).toBe(0);
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
     await send(); // the fake provider's refund.created webhook
 
     const refunds = (await txRows(deposit.id)).filter((t) => t.kind === "refund");
@@ -292,11 +317,38 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
     ]);
     expect(await depositRow(deposit.id)).toMatchObject({ status: "closed" });
     expect(await limitOf(userId)).toBe(0);
+    expect(await pendingRefundsUsdCents(db, userId)).toBe(0);
     const audits = await db
-      .select()
+      .select({ action: auditLog.action })
       .from(auditLog)
       .where(eq(auditLog.entityId, String(deposit.id)));
-    expect(audits).toHaveLength(1);
+    expect(audits.map((a) => a.action).sort()).toEqual([
+      "deposit.refund",
+      "deposit.refund_reserved",
+    ]);
+  });
+
+  it("refuses a refund while a won car is unsettled or active bids need the limit", async () => {
+    const userId = await customer();
+    const deposit = await payByCard(userId);
+    const reserve = (commitments: OpenCommitments, amountEurCents?: number) =>
+      reserveRefund(db, { ...refundAction(deposit.id, userId), amountEurCents, commitments });
+    await expectCode(
+      reserve({ unsettledWonCars: 1, activeBidsUsdCents: 0 }),
+      "REFUND_BLOCKED_WON_CARS",
+    );
+    // A full refund leaves no limit, so any active bid blocks it.
+    await expectCode(
+      reserve({ unsettledWonCars: 0, activeBidsUsdCents: 100 }),
+      "REFUND_BLOCKED_ACTIVE_BIDS",
+    );
+    // Half the deposit back leaves $5,000: enough for $5,000 of bids, not for $5,000.01.
+    await expectCode(
+      reserve({ unsettledWonCars: 0, activeBidsUsdCents: 500_001 }, 48_450),
+      "REFUND_BLOCKED_ACTIVE_BIDS",
+    );
+    await reserve({ unsettledWonCars: 0, activeBidsUsdCents: 500_000 }, 48_450);
+    expect(await pendingRefundsUsdCents(db, userId)).toBe(500_000);
   });
 
   it("a refund made in the Stripe dashboard revokes its share and alerts the broker", async () => {
@@ -321,122 +373,57 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
     ).toBe(true);
   });
 
-  it("reserves a refund before the provider responds, blocking competing deductions", async () => {
+  it("a reservation holds the money; cancelling gives it back; a sent one can't be cancelled", async () => {
     const userId = await customer();
     const deposit = await payByCard(userId);
-    const started = gate();
-    const release = gate();
-    const refund = provider.refund.bind(provider);
-    const spy = vi.spyOn(provider, "refund").mockImplementation(async (...args) => {
-      started.resolve();
-      await release.promise;
-      return refund(...args);
-    });
-    const action = { depositId: deposit.id, adminUserId: userId, idempotencyKey: randomUUID() };
-    const pending = refundDeposit(db, provider, action);
-    try {
-      await started.promise;
-      await expectCode(
-        deductDeposit(db, {
-          ...action,
-          idempotencyKey: randomUUID(),
-          kind: "forfeit",
-          reason: "fee",
-        }),
-        "NOTHING_TO_REFUND",
-      );
-      await expectCode(
-        refundDeposit(db, provider, { ...action, idempotencyKey: randomUUID() }),
-        "NOTHING_TO_REFUND",
-      );
-      expect(spy).toHaveBeenCalledTimes(1);
-    } finally {
-      release.resolve();
-      await pending;
-      spy.mockRestore();
-    }
-    await send();
-    expect(await remainingEurCents(db, deposit.id)).toBe(0);
-    expect((await txRows(deposit.id)).map((row) => row.kind).sort()).toEqual(["payment", "refund"]);
-  });
+    const first = refundAction(deposit.id, userId);
+    await reserveRefund(db, first);
+    await expectCode(
+      deductDeposit(db, { ...first, idempotencyKey: randomUUID(), kind: "forfeit", reason: "fee" }),
+      "NOTHING_TO_REFUND",
+    );
+    await expectCode(reserveRefund(db, refundAction(deposit.id, userId)), "NOTHING_TO_REFUND");
 
-  it("leaves only the unreserved portion available while a partial refund is in flight", async () => {
-    const userId = await customer();
-    const deposit = await payByCard(userId);
-    const started = gate();
-    const release = gate();
-    const refund = provider.refund.bind(provider);
-    const spy = vi.spyOn(provider, "refund").mockImplementation(async (...args) => {
-      started.resolve();
-      await release.promise;
-      return refund(...args);
-    });
-    const action = { depositId: deposit.id, adminUserId: userId, idempotencyKey: randomUUID() };
-    const pending = refundDeposit(db, provider, { ...action, amountEurCents: 48_450 });
-    try {
-      await started.promise;
-      await deductDeposit(db, {
-        ...action,
-        idempotencyKey: randomUUID(),
-        kind: "apply_to_purchase",
-        reason: "car payment",
-      });
-      expect(
-        (await txRows(deposit.id)).find((row) => row.kind === "apply_to_purchase")?.amountEurCents,
-      ).toBe(48_450);
-    } finally {
-      release.resolve();
-      await pending;
-      spy.mockRestore();
-    }
-    await send();
-    expect(await remainingEurCents(db, deposit.id)).toBe(0);
-    expect(await limitOf(userId)).toBe(0);
-  });
+    await cancelRefund(db, { idempotencyKey: first.idempotencyKey, adminUserId: userId });
+    await expectCode(
+      cancelRefund(db, { idempotencyKey: first.idempotencyKey, adminUserId: userId }),
+      "REFUND_NOT_PENDING",
+    );
+    expect(await pendingRefundsUsdCents(db, userId)).toBe(0);
 
-  it("keeps an uncertain refund reserved and retries the original amount with the same key", async () => {
-    const userId = await customer();
-    const deposit = await payByCard(userId);
-    const action = { depositId: deposit.id, adminUserId: userId, idempotencyKey: randomUUID() };
+    // Once the provider was called, the money may be moving: cancelling is refused.
+    const second = refundAction(deposit.id, userId);
+    await reserveRefund(db, second);
+    await confirmBidManager(userId);
     const spy = vi.spyOn(provider, "refund").mockRejectedValueOnce(new Error("provider timeout"));
     try {
-      await expect(refundDeposit(db, provider, action)).rejects.toThrow("provider timeout");
+      expect((await sendConfirmedRefunds(db, provider)).failed).toEqual([
+        { idempotencyKey: second.idempotencyKey, error: "provider timeout" },
+      ]);
       await expectCode(
-        deductDeposit(db, {
-          ...action,
-          idempotencyKey: randomUUID(),
-          kind: "forfeit",
-          reason: "fee",
-        }),
-        "NOTHING_TO_REFUND",
+        cancelRefund(db, { idempotencyKey: second.idempotencyKey, adminUserId: userId }),
+        "REFUND_ALREADY_SENT",
       );
-      await refundDeposit(db, provider, action);
-      await refundDeposit(db, provider, action);
+      // The retry sends the same key and amount, so the provider refunds once.
+      expect((await sendConfirmedRefunds(db, provider)).sent).toBe(1);
       expect(spy.mock.calls.map((call) => call.slice(1))).toEqual([
-        [STANDARD_EUR, action.idempotencyKey],
-        [STANDARD_EUR, action.idempotencyKey],
+        [STANDARD_EUR, second.idempotencyKey],
+        [STANDARD_EUR, second.idempotencyKey],
       ]);
     } finally {
       spy.mockRestore();
     }
     await send();
-    const [request] = await db
-      .select()
-      .from(depositRefundRequests)
-      .where(eq(depositRefundRequests.idempotencyKey, action.idempotencyKey));
-    expect(request?.completedAt).not.toBeNull();
     expect((await txRows(deposit.id)).filter((row) => row.kind === "refund")).toHaveLength(1);
+    expect(await remainingEurCents(db, deposit.id)).toBe(0);
   });
 
   it("a webhook reconciles the reservation when the refund response is lost", async () => {
     const userId = await customer();
     const deposit = await payByCard(userId);
-    const action = {
-      depositId: deposit.id,
-      adminUserId: userId,
-      idempotencyKey: randomUUID(),
-      amountEurCents: 9_690,
-    };
+    const action = { ...refundAction(deposit.id, userId), amountEurCents: 9_690 };
+    await reserveRefund(db, action);
+    await confirmBidManager(userId);
     const refund = provider.refund.bind(provider);
     const spy = vi.spyOn(provider, "refund").mockImplementationOnce(async (...args) => {
       await refund(...args);
@@ -444,15 +431,17 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
       throw new Error("response lost");
     });
     try {
-      await expect(refundDeposit(db, provider, action)).rejects.toThrow("response lost");
-      await refundDeposit(db, provider, action);
+      expect((await sendConfirmedRefunds(db, provider)).failed).toHaveLength(1);
+      expect((await sendConfirmedRefunds(db, provider)).sent).toBe(0);
       expect(spy).toHaveBeenCalledTimes(1);
-      await expect(refundDeposit(db, provider, { ...action, amountEurCents: 1 })).rejects.toThrow(
-        "different request",
-      );
     } finally {
       spy.mockRestore();
     }
+    const [request] = await db
+      .select()
+      .from(depositRefundRequests)
+      .where(eq(depositRefundRequests.idempotencyKey, action.idempotencyKey));
+    expect(request?.completedAt).not.toBeNull();
     await deductDeposit(db, {
       ...action,
       amountEurCents: undefined,
@@ -464,6 +453,69 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
       STANDARD_EUR - 9_690,
     );
     expect(await remainingEurCents(db, deposit.id)).toBe(0);
+  });
+
+  it("a manual payment is refunded by staff, only after BidManager confirms", async () => {
+    const userId = await customer();
+    const depositId = await recordManualPayment(db, {
+      userId,
+      limitUsdCents: STANDARD_USD,
+      amountEurCents: STANDARD_EUR,
+      reference: "cash",
+      adminUserId: userId,
+      idempotencyKey: randomUUID(),
+    });
+    const action = refundAction(depositId, userId);
+    await reserveRefund(db, action);
+    const record = () =>
+      recordManualRefund(db, {
+        idempotencyKey: action.idempotencyKey,
+        reference: "SEPA LT12",
+        adminUserId: userId,
+      });
+    await expectCode(record(), "REFUND_NOT_CONFIRMED");
+    // The worker never sends a manual payment's money.
+    await confirmBidManager(userId);
+    expect((await sendConfirmedRefunds(db, provider)).sent).toBe(0);
+
+    await record();
+    await expectCode(record(), "REFUND_NOT_PENDING");
+    expect((await txRows(depositId)).filter((row) => row.kind === "refund")).toMatchObject([
+      { origin: "manual", amountEurCents: STANDARD_EUR, reason: "SEPA LT12" },
+    ]);
+    expect(await depositRow(depositId)).toMatchObject({ status: "closed" });
+    expect(await limitOf(userId)).toBe(0);
+  });
+
+  it("a forfeit can close the won car the customer walked away from", async () => {
+    const userId = await customer();
+    const deposit = await payByCard(userId);
+    const [car] = await db
+      .insert(wonCars)
+      .values({
+        invoiceExternalId: `inv_${randomUUID()}`,
+        userId,
+        provider: "COPART",
+        lotNumber: "12345678",
+        bidUsdCents: 300_000,
+      })
+      .returning();
+    const forfeit = {
+      ...refundAction(deposit.id, userId),
+      amountEurCents: 9_690,
+      kind: "forfeit" as const,
+      reason: "Walked away from lot 12345678",
+      wonCarId: car!.id,
+    };
+    await deductDeposit(db, forfeit);
+    expect((await db.select().from(wonCars).where(eq(wonCars.id, car!.id)))[0]).toMatchObject({
+      status: "closed_forfeit",
+      closeReason: "Walked away from lot 12345678",
+    });
+    await expectCode(
+      deductDeposit(db, { ...forfeit, idempotencyKey: randomUUID() }),
+      "WON_CAR_NOT_OPEN",
+    );
   });
 
   it("a forfeit revokes its share of the limit once per idempotency key", async () => {

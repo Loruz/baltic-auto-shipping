@@ -8,14 +8,6 @@ import { lotSales, lots, vehicles, yards } from "@bas/db/schema";
 import { and, asc, desc, eq, gte, inArray, isNull, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { DEFAULT_PAGE_SIZE, type AuctionSource, type CatalogueFilters } from "./params.ts";
 
-/**
- * Bids close this long before the auction session starts (plan B12). M6 reads it from the
- * `bidding.cutoff_minutes` setting.
- */
-export const BIDDING_CUTOFF_MINUTES = 60;
-export const biddingCutoff = (saleAt: Date) =>
-  new Date(saleAt.getTime() - BIDDING_CUTOFF_MINUTES * 60_000);
-
 /** A lot still on the catalogue: open, visible, and not long past its sale date. */
 const OPEN_GRACE = sql`interval '12 hours'`;
 function openLots(now: Date): SQL {
@@ -78,8 +70,8 @@ function where(f: CatalogueFilters, now: Date, omit?: Facet): SQL {
           w === "tba"
             ? isNull(lots.saleAt)
             : and(
-                // From the bidding cutoff: a lot whose bidding closed is not "selling soon".
-                gte(lots.saleAt, new Date(now.getTime() + BIDDING_CUTOFF_MINUTES * 60_000)),
+                // Customers bid live in BidManager (C1), so a lot sells "soon" until its auction.
+                gte(lots.saleAt, now),
                 lte(lots.saleAt, new Date(now.getTime() + (w === "24h" ? 1 : 7) * day)),
               ),
         ),
@@ -447,7 +439,7 @@ export async function homeLots(
   const rows = await cardQuery(db)
     .where(
       tab === "closing"
-        ? and(open, gte(lots.saleAt, new Date(now.getTime() + BIDDING_CUTOFF_MINUTES * 60_000)))
+        ? and(open, gte(lots.saleAt, now))
         : tab === "run_drive"
           ? and(open, eq(lots.runCondition, "run_and_drive"))
           : open,

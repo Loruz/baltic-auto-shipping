@@ -6,9 +6,9 @@ describe("staffAccess", () => {
     [null, "sign-in"],
     [{ role: "customer", twoFactorEnabled: true }, "forbidden"],
     [{ role: null }, "forbidden"],
-    [{ role: "operator", twoFactorEnabled: false }, "setup-2fa"],
+    [{ role: "support", twoFactorEnabled: false }, "setup-2fa"],
     [{ role: "admin", twoFactorEnabled: null }, "setup-2fa"],
-    [{ role: "operator", twoFactorEnabled: true }, "allow"],
+    [{ role: "support", twoFactorEnabled: true }, "allow"],
     [{ role: "admin", twoFactorEnabled: true }, "allow"],
   ] as const)("%j → %s", (user, expected) => {
     expect(staffAccess(user)).toBe(expected);

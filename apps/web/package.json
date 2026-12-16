@@ -11,6 +11,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "auth:create-staff": "tsx --env-file-if-exists=../../.env scripts/create-staff.ts",
+    "seed:demo": "tsx --env-file-if-exists=../../.env scripts/seed-demo.ts",
     "tokens": "tsx scripts/build-tokens.ts",
     "tokens:check": "tsx scripts/build-tokens.ts --check"
   },

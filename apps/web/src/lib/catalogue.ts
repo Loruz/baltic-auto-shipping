@@ -4,7 +4,6 @@
  */
 import type { Locale, Messages } from "@bas/i18n";
 import type { Route } from "next";
-import { biddingCutoff } from "@bas/search";
 import { fill } from "./locale";
 import { formatNumber } from "./money";
 
@@ -42,6 +41,17 @@ export function vehicleTitle(v: {
   return [v.year, titleCase(v.make), titleCase(v.model), titleCase(v.trim)]
     .filter(Boolean)
     .join(" ");
+}
+
+/**
+ * A bid's or won car's title: our catalogue's vehicle, else BidManager's invoice title, else the
+ * caller's fallback ("Lot 12345678").
+ */
+export function bidCarTitle(
+  row: { vehicle: Parameters<typeof vehicleTitle>[0] | null; title: string | null },
+  fallback: string,
+): string {
+  return (row.vehicle && vehicleTitle(row.vehicle)) || row.title || fallback;
 }
 
 /** "84 432 mi"; null without a reading. */
@@ -135,7 +145,7 @@ export function formatAgo(date: Date, now: Date, t: Messages["lot"]): string {
 }
 
 /**
- * The time line on a card: a countdown to the bidding cutoff when it is under 24 hours away
+ * The time line on a card: a countdown to the live auction when it is under 24 hours away
  * (shown in the accent colour), otherwise the sale time.
  */
 export function cardWhen(
@@ -148,10 +158,10 @@ export function cardWhen(
   if (lot.soldPriceUsdCents !== undefined) {
     return { text: fill(t.soldOn, { date: formatSaleTime(lot.saleAt, locale) }), urgent: false };
   }
-  const left = biddingCutoff(lot.saleAt).getTime() - now.getTime();
-  if (left <= 0) return { text: t.biddingClosed, urgent: false };
+  const left = lot.saleAt.getTime() - now.getTime();
+  if (left <= 0) return { text: t.auctionStarted, urgent: false };
   if (left < 86_400_000)
-    return { text: fill(t.closesIn, { time: formatCountdown(left, t) }), urgent: true };
+    return { text: fill(t.auctionIn, { time: formatCountdown(left, t) }), urgent: true };
   return { text: fill(t.sale, { date: formatSaleTime(lot.saleAt, locale) }), urgent: false };
 }
 

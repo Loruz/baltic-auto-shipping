@@ -20,6 +20,8 @@ export const serverEnvSchema = z
     PAYMENT_PROVIDER: z.enum(["stripe", "fake"]).default("fake"),
     /** Company VAT numbers (plan §4.2): the EU VIES service, or the offline stand-in. */
     VIES_PROVIDER: z.enum(["vies", "fake"]).default("fake"),
+    /** Customers' bidding accounts (plan §4.4): the BidManager API, or the offline stand-in. */
+    BIDDING_PROVIDER: z.enum(["bidmanager", "fake"]).default("fake"),
     EMAIL_TRANSPORT: z.enum(["resend", "smtp"]).default("smtp"),
     TELEGRAM_TRANSPORT: z.enum(["bot", "log"]).default("log"),
 
@@ -35,6 +37,9 @@ export const serverEnvSchema = z
     STRIPE_WEBHOOK_SECRET: optional,
     APIBARA_API_KEY: optional,
     APIBARA_BASE_URL: optional,
+    /** Server-side only: the key can read the broker's account holders' personal data. */
+    BIDMANAGER_API_KEY: optional,
+    BIDMANAGER_BASE_URL: optional,
     /**
      * Requests each 15-minute `sync.refresh` run may spend (plan §4.1). 25 suits apibara Pro
      * (100k a month); about 6 keeps the 30k plan inside its quota. 0 turns the refresh off.
@@ -58,6 +63,13 @@ export const serverEnvSchema = z
         message: "APIBARA_API_KEY is required when LOT_PROVIDER=apibara",
       });
     }
+    if (env.BIDDING_PROVIDER === "bidmanager" && !env.BIDMANAGER_API_KEY) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["BIDMANAGER_API_KEY"],
+        message: "BIDMANAGER_API_KEY is required when BIDDING_PROVIDER=bidmanager",
+      });
+    }
     // §6 "Safety": stand-ins refuse to start in production.
     if (env.APP_ENV !== "production") return;
     const standIns: [keyof typeof env, string][] = [
@@ -65,6 +77,7 @@ export const serverEnvSchema = z
       ["KYC_PROVIDER", "fake"],
       ["PAYMENT_PROVIDER", "fake"],
       ["VIES_PROVIDER", "fake"],
+      ["BIDDING_PROVIDER", "fake"],
       ["EMAIL_TRANSPORT", "smtp"],
       ["TELEGRAM_TRANSPORT", "log"],
     ];

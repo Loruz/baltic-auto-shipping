@@ -39,6 +39,7 @@ Locally, everything runs offline (plan §6):
 | `KYC_PROVIDER` | `KycProvider` (`@bas/kyc`) | `ondato` | `fake` |
 | `PAYMENT_PROVIDER` | `PaymentProvider` (`@bas/billing`) | `stripe` | `fake` |
 | `VIES_PROVIDER` | `VatChecker` (`@bas/customers`) | `vies` | `fake` (even last digit = valid) |
+| `BIDDING_PROVIDER` | `BiddingProvider` (`@bas/bidmanager`) | `bidmanager` | `fake` (tables `fake_bm_*`, app at `/fake/bidmanager`) |
 | `EMAIL_TRANSPORT` | `@bas/notifications` | `resend` | `smtp` → Mailpit |
 | `TELEGRAM_TRANSPORT` | `@bas/notifications` | `bot` | `log` |
 
@@ -47,10 +48,10 @@ Locally, everything runs offline (plan §6):
 ## Runtime
 
 - **Web:** Next.js App Router. `/[locale]` (lt, en) serves public and account pages, `/admin` the
-  operator console (a separate root layout), and `/api/webhooks/*` the provider callbacks.
+  staff console (a separate root layout), and `/api/webhooks/*` the provider callbacks.
   Server-only singletons (`src/server/`) are created lazily, so `next build` needs no runtime env.
 - **Auth:** Better Auth (`apps/web/src/server/auth-config.ts`, a factory shared by the app, the
-  staff CLI and the tests). Roles `customer` / `operator` / `admin` (`src/lib/permissions.ts`).
+  staff CLI and the tests). Roles `customer` / `support` / `admin` (`src/lib/permissions.ts`).
   Access checks are `requireUser()` / `requireStaff()` in `src/server/session.ts`; `src/proxy.ts`
   only short-circuits requests that have no session cookie. Staff need TOTP 2FA before any
   `/admin` console page renders. A Postgres trigger (`migrations/0001_user_bootstrap.sql`) gives

@@ -1,4 +1,5 @@
-CREATE TYPE "public"."actor_type" AS ENUM('customer', 'operator', 'admin', 'system', 'stripe');--> statement-breakpoint
+CREATE TYPE "public"."access_request_status" AS ENUM('new', 'in_progress', 'granted', 'declined');--> statement-breakpoint
+CREATE TYPE "public"."actor_type" AS ENUM('customer', 'support', 'admin', 'system', 'stripe');--> statement-breakpoint
 CREATE TYPE "public"."auction_source" AS ENUM('copart', 'iaai');--> statement-breakpoint
 CREATE TYPE "public"."customer_type" AS ENUM('individual', 'company');--> statement-breakpoint
 CREATE TYPE "public"."deposit_status" AS ENUM('pending', 'succeeded', 'failed', 'canceled', 'closed');--> statement-breakpoint
@@ -19,6 +20,21 @@ CREATE TYPE "public"."shipping_method" AS ENUM('container', 'roro');--> statemen
 CREATE TYPE "public"."sync_status" AS ENUM('running', 'succeeded', 'failed');--> statement-breakpoint
 CREATE TYPE "public"."tx_origin" AS ENUM('platform', 'stripe_dashboard', 'manual', 'system');--> statement-breakpoint
 CREATE TYPE "public"."vehicle_type" AS ENUM('car', 'motorcycle', 'truck', 'atv', 'other');--> statement-breakpoint
+CREATE TYPE "public"."won_car_status" AS ENUM('unsettled', 'settled', 'closed_forfeit', 'cancelled');--> statement-breakpoint
+CREATE TABLE "access_requests" (
+	"id" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "access_requests_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
+	"user_id" text NOT NULL,
+	"auction" text NOT NULL,
+	"note" text,
+	"status" "access_request_status" DEFAULT 'new' NOT NULL,
+	"granted_account_id" text,
+	"staff_notes" text,
+	"handled_by" text,
+	"handled_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE "account" (
 	"id" text PRIMARY KEY NOT NULL,
 	"account_id" text NOT NULL,
@@ -33,6 +49,24 @@ CREATE TABLE "account" (
 	"password" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "auction_bids" (
+	"id" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "auction_bids_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
+	"external_id" text NOT NULL,
+	"user_id" text NOT NULL,
+	"provider" text NOT NULL,
+	"provider_region" text,
+	"lot_number" text NOT NULL,
+	"lot_id" bigint,
+	"amount_usd_cents" bigint NOT NULL,
+	"bid_type" text,
+	"auction_phase" text,
+	"app" text,
+	"auction_account" text,
+	"captured_at" timestamp with time zone NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "auction_bids_external_id_unique" UNIQUE("external_id")
 );
 --> statement-breakpoint
 CREATE TABLE "auction_fee_bands" (
@@ -57,6 +91,24 @@ CREATE TABLE "audit_log" (
 	"after" jsonb,
 	"ip_address" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "bidmanager_customers" (
+	"user_id" text PRIMARY KEY NOT NULL,
+	"external_id" text,
+	"code" text,
+	"wanted_version" integer DEFAULT 1 NOT NULL,
+	"pushed_version" integer DEFAULT 0 NOT NULL,
+	"pushed_at" timestamp with time zone,
+	"pushed_active" boolean,
+	"pushed_limits" jsonb,
+	"last_error" text,
+	"attempts" integer DEFAULT 0 NOT NULL,
+	"next_attempt_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "bidmanager_customers_external_id_unique" UNIQUE("external_id"),
+	CONSTRAINT "bidmanager_customers_version_chk" CHECK ("bidmanager_customers"."pushed_version" <= "bidmanager_customers"."wanted_version")
 );
 --> statement-breakpoint
 CREATE TABLE "customer_profiles" (
@@ -99,10 +151,16 @@ CREATE TABLE "deposit_refund_requests" (
 	"idempotency_key" text PRIMARY KEY NOT NULL,
 	"deposit_id" bigint NOT NULL,
 	"amount_eur_cents" bigint NOT NULL,
+	"bidding_version" integer NOT NULL,
 	"created_by" text NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"sent_at" timestamp with time zone,
 	"completed_at" timestamp with time zone,
-	CONSTRAINT "deposit_refund_requests_amount_chk" CHECK ("deposit_refund_requests"."amount_eur_cents" > 0)
+	"cancelled_at" timestamp with time zone,
+	"cancelled_by" text,
+	CONSTRAINT "deposit_refund_requests_amount_chk" CHECK ("deposit_refund_requests"."amount_eur_cents" > 0),
+	CONSTRAINT "deposit_refund_requests_state_chk" CHECK (not ("deposit_refund_requests"."completed_at" is not null and "deposit_refund_requests"."cancelled_at" is not null)
+        and not ("deposit_refund_requests"."sent_at" is not null and "deposit_refund_requests"."cancelled_at" is not null))
 );
 --> statement-breakpoint
 CREATE TABLE "deposit_transactions" (
@@ -147,6 +205,49 @@ CREATE TABLE "deposits" (
 	CONSTRAINT "deposits_idempotency_key_unique" UNIQUE("idempotency_key"),
 	CONSTRAINT "deposits_amount_chk" CHECK ("deposits"."amount_eur_cents" > 0 and "deposits"."grants_limit_usd_cents" > 0 and "deposits"."deposit_usd_cents" > 0),
 	CONSTRAINT "deposits_rate_chk" CHECK ("deposits"."payment_method" is not distinct from 'manual' or ("deposits"."ecb_rate" is not null and "deposits"."applied_rate" is not null and "deposits"."fx_margin_percent" is not null))
+);
+--> statement-breakpoint
+CREATE TABLE "fake_bm_bids" (
+	"id" text PRIMARY KEY NOT NULL,
+	"customer_id" text NOT NULL,
+	"provider" text NOT NULL,
+	"provider_region" text NOT NULL,
+	"lot_number" text NOT NULL,
+	"bid" integer NOT NULL,
+	"type" text NOT NULL,
+	"auction_phase" text NOT NULL,
+	"captured_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "fake_bm_customers" (
+	"id" text PRIMARY KEY NOT NULL,
+	"name" text NOT NULL,
+	"email" text,
+	"phone_number" text,
+	"address" text,
+	"code" text NOT NULL,
+	"active" boolean DEFAULT true NOT NULL,
+	"bid_limits" jsonb,
+	"account_ids" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "fake_bm_customers_code_unique" UNIQUE("code")
+);
+--> statement-breakpoint
+CREATE TABLE "fake_bm_invoices" (
+	"id" text PRIMARY KEY NOT NULL,
+	"customer_id" text NOT NULL,
+	"provider" text NOT NULL,
+	"provider_region" text NOT NULL,
+	"lot_number" text NOT NULL,
+	"vin" text,
+	"lot" jsonb,
+	"bid" integer NOT NULL,
+	"total" integer NOT NULL,
+	"due" integer NOT NULL,
+	"due_date" timestamp with time zone NOT NULL,
+	"open" boolean DEFAULT true NOT NULL,
+	"canceled" boolean DEFAULT false NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "favorites" (
@@ -428,7 +529,7 @@ CREATE TABLE "user" (
 	"ban_expires" timestamp with time zone,
 	"two_factor_enabled" boolean DEFAULT false,
 	CONSTRAINT "user_email_unique" UNIQUE("email"),
-	CONSTRAINT "user_role_chk" CHECK ("user"."role" in ('customer','operator','admin'))
+	CONSTRAINT "user_role_chk" CHECK ("user"."role" in ('customer','support','admin'))
 );
 --> statement-breakpoint
 CREATE TABLE "vehicles" (
@@ -461,6 +562,36 @@ CREATE TABLE "verification" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE "won_cars" (
+	"id" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "won_cars_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
+	"invoice_external_id" text NOT NULL,
+	"user_id" text NOT NULL,
+	"provider" text NOT NULL,
+	"provider_region" text,
+	"lot_number" text NOT NULL,
+	"lot_id" bigint,
+	"vin" text,
+	"title" text,
+	"image_url" text,
+	"bid_usd_cents" bigint NOT NULL,
+	"invoice_total_usd_cents" bigint,
+	"due_usd_cents" bigint,
+	"due_at" timestamp with time zone,
+	"invoice_open" boolean DEFAULT true NOT NULL,
+	"invoice_status" text,
+	"invoice_lot" jsonb,
+	"status" "won_car_status" DEFAULT 'unsettled' NOT NULL,
+	"settled_at" timestamp with time zone,
+	"settled_by" text,
+	"closed_at" timestamp with time zone,
+	"close_reason" text,
+	"overdue_alerted_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "won_cars_invoice_external_id_unique" UNIQUE("invoice_external_id"),
+	CONSTRAINT "won_cars_bid_chk" CHECK ("won_cars"."bid_usd_cents" > 0)
+);
+--> statement-breakpoint
 CREATE TABLE "yards" (
 	"id" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "yards_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
 	"source" "auction_source" NOT NULL,
@@ -475,17 +606,25 @@ CREATE TABLE "yards" (
 	"lon" numeric(9, 6)
 );
 --> statement-breakpoint
+ALTER TABLE "access_requests" ADD CONSTRAINT "access_requests_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "access_requests" ADD CONSTRAINT "access_requests_handled_by_user_id_fk" FOREIGN KEY ("handled_by") REFERENCES "public"."user"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "account" ADD CONSTRAINT "account_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "auction_bids" ADD CONSTRAINT "auction_bids_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "auction_bids" ADD CONSTRAINT "auction_bids_lot_id_lots_id_fk" FOREIGN KEY ("lot_id") REFERENCES "public"."lots"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "auction_fee_bands" ADD CONSTRAINT "auction_fee_bands_rate_card_id_rate_cards_id_fk" FOREIGN KEY ("rate_card_id") REFERENCES "public"."rate_cards"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "audit_log" ADD CONSTRAINT "audit_log_actor_user_id_user_id_fk" FOREIGN KEY ("actor_user_id") REFERENCES "public"."user"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "bidmanager_customers" ADD CONSTRAINT "bidmanager_customers_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "customer_profiles" ADD CONSTRAINT "customer_profiles_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "deposit_refund_requests" ADD CONSTRAINT "deposit_refund_requests_deposit_id_deposits_id_fk" FOREIGN KEY ("deposit_id") REFERENCES "public"."deposits"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "deposit_refund_requests" ADD CONSTRAINT "deposit_refund_requests_created_by_user_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."user"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "deposit_refund_requests" ADD CONSTRAINT "deposit_refund_requests_cancelled_by_user_id_fk" FOREIGN KEY ("cancelled_by") REFERENCES "public"."user"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "deposit_transactions" ADD CONSTRAINT "deposit_transactions_deposit_id_deposits_id_fk" FOREIGN KEY ("deposit_id") REFERENCES "public"."deposits"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "deposit_transactions" ADD CONSTRAINT "deposit_transactions_created_by_user_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."user"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "deposits" ADD CONSTRAINT "deposits_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "deposits" ADD CONSTRAINT "deposits_plan_id_plans_id_fk" FOREIGN KEY ("plan_id") REFERENCES "public"."plans"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "deposits" ADD CONSTRAINT "deposits_recorded_by_user_id_fk" FOREIGN KEY ("recorded_by") REFERENCES "public"."user"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "fake_bm_bids" ADD CONSTRAINT "fake_bm_bids_customer_id_fake_bm_customers_id_fk" FOREIGN KEY ("customer_id") REFERENCES "public"."fake_bm_customers"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "fake_bm_invoices" ADD CONSTRAINT "fake_bm_invoices_customer_id_fake_bm_customers_id_fk" FOREIGN KEY ("customer_id") REFERENCES "public"."fake_bm_customers"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "favorites" ADD CONSTRAINT "favorites_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "favorites" ADD CONSTRAINT "favorites_lot_id_lots_id_fk" FOREIGN KEY ("lot_id") REFERENCES "public"."lots"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "fixed_fees" ADD CONSTRAINT "fixed_fees_rate_card_id_rate_cards_id_fk" FOREIGN KEY ("rate_card_id") REFERENCES "public"."rate_cards"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -511,11 +650,19 @@ ALTER TABLE "towing_rates" ADD CONSTRAINT "towing_rates_rate_card_id_rate_cards_
 ALTER TABLE "towing_rates" ADD CONSTRAINT "towing_rates_yard_id_yards_id_fk" FOREIGN KEY ("yard_id") REFERENCES "public"."yards"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "towing_rates" ADD CONSTRAINT "towing_rates_port_id_ports_id_fk" FOREIGN KEY ("port_id") REFERENCES "public"."ports"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "two_factor" ADD CONSTRAINT "two_factor_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "won_cars" ADD CONSTRAINT "won_cars_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "won_cars" ADD CONSTRAINT "won_cars_lot_id_lots_id_fk" FOREIGN KEY ("lot_id") REFERENCES "public"."lots"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "won_cars" ADD CONSTRAINT "won_cars_settled_by_user_id_fk" FOREIGN KEY ("settled_by") REFERENCES "public"."user"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "access_requests_open_idx" ON "access_requests" USING btree ("created_at") WHERE "access_requests"."status" in ('new', 'in_progress');--> statement-breakpoint
+CREATE INDEX "access_requests_user_idx" ON "access_requests" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "account_user_idx" ON "account" USING btree ("user_id");--> statement-breakpoint
+CREATE INDEX "auction_bids_user_idx" ON "auction_bids" USING btree ("user_id","captured_at");--> statement-breakpoint
+CREATE INDEX "auction_bids_lot_idx" ON "auction_bids" USING btree ("provider","lot_number");--> statement-breakpoint
 CREATE INDEX "fee_bands_lookup_idx" ON "auction_fee_bands" USING btree ("rate_card_id","source","fee_code","price_from_cents");--> statement-breakpoint
 CREATE INDEX "audit_entity_idx" ON "audit_log" USING btree ("entity_type","entity_id");--> statement-breakpoint
 CREATE INDEX "audit_actor_idx" ON "audit_log" USING btree ("actor_user_id","created_at");--> statement-breakpoint
-CREATE INDEX "deposit_refund_requests_pending_idx" ON "deposit_refund_requests" USING btree ("deposit_id") WHERE "deposit_refund_requests"."completed_at" is null;--> statement-breakpoint
+CREATE INDEX "bidmanager_customers_behind_idx" ON "bidmanager_customers" USING btree ("next_attempt_at") WHERE "bidmanager_customers"."pushed_version" < "bidmanager_customers"."wanted_version";--> statement-breakpoint
+CREATE INDEX "deposit_refund_requests_pending_idx" ON "deposit_refund_requests" USING btree ("deposit_id") WHERE "deposit_refund_requests"."completed_at" is null and "deposit_refund_requests"."cancelled_at" is null;--> statement-breakpoint
 CREATE INDEX "deposit_tx_deposit_idx" ON "deposit_transactions" USING btree ("deposit_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "deposit_tx_stripe_kind_uq" ON "deposit_transactions" USING btree ("stripe_object_id","kind") WHERE "deposit_transactions"."stripe_object_id" is not null;--> statement-breakpoint
 CREATE INDEX "deposits_user_idx" ON "deposits" USING btree ("user_id");--> statement-breakpoint
@@ -547,4 +694,5 @@ CREATE INDEX "vehicles_make_model_idx" ON "vehicles" USING btree ("make","model"
 CREATE INDEX "vehicles_make_trgm_idx" ON "vehicles" USING gin ("make" gin_trgm_ops);--> statement-breakpoint
 CREATE INDEX "vehicles_model_trgm_idx" ON "vehicles" USING gin ("model" gin_trgm_ops);--> statement-breakpoint
 CREATE INDEX "verification_identifier_idx" ON "verification" USING btree ("identifier");--> statement-breakpoint
+CREATE INDEX "won_cars_user_idx" ON "won_cars" USING btree ("user_id","status");--> statement-breakpoint
 CREATE UNIQUE INDEX "yards_source_code_uq" ON "yards" USING btree ("source","external_code");

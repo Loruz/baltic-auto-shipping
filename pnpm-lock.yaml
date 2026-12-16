@@ -218,9 +218,21 @@ importers:
 
   packages/bidmanager:
     dependencies:
+      '@bas/billing':
+        specifier: workspace:*
+        version: link:../billing
+      '@bas/customers':
+        specifier: workspace:*
+        version: link:../customers
       '@bas/db':
         specifier: workspace:*
         version: link:../db
+      '@bas/notifications':
+        specifier: workspace:*
+        version: link:../notifications
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(kysely@0.29.9)(postgres@3.4.9)
     devDependencies:
       '@bas/config':
         specifier: workspace:*

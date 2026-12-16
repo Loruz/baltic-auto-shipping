@@ -1,40 +1,57 @@
+import {
+  bidsAndCars,
+  customerAccessRequests,
+  signInLink,
+  type BiddingAccess,
+  type LimitBreakdown,
+} from "@bas/bidmanager";
 import type { LimitSummary } from "@bas/billing";
 import { onboardingStatus } from "@bas/customers";
 import { readSettings } from "@bas/db/settings";
 import type { Locale, Messages } from "@bas/i18n";
 import { kycSummary, type KycSummary } from "@bas/kyc";
-import { BadgeCheck } from "lucide-react";
+import { BadgeCheck, ExternalLink } from "lucide-react";
 import Link from "next/link";
+import { OtherAuctionsCard } from "@/components/account/OtherAuctionsCard";
 import { AccountActions } from "@/components/auth/AccountActions";
+import { BidManagerCode } from "@/components/bidding/BidManagerCode";
+import { BidsAndCars, bidsRowTitle, type BidsTab } from "@/components/bidding/BidsAndCars";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { fill, resolveLocale } from "@/lib/locale";
 import { formatDate, formatMoney } from "@/lib/money";
 import { startIdCheckAction } from "@/server/billing-actions";
+import { getBiddingView } from "@/server/bidding";
 import { getLimitSummary } from "@/server/billing";
 import { getDb } from "@/server/db";
-import { fakePaymentsEnabled } from "@/server/providers";
+import { biddingLinkTemplates, fakePaymentsEnabled } from "@/server/providers";
 import { requireUser } from "@/server/session";
 
 /**
- * Screen "Account" (plan §4.2, §4.3, §4.6): the bidding limit, deposits, and support for refunds.
- * The BidManager account, bids and won cars join it with the BidManager integration.
+ * Screen "Account" (plan §4.2–§4.6): the available limit, the BidManager account, bids and won
+ * cars read back from BidManager, deposits, and support for refunds.
  */
 export default async function AccountPage({
   params,
   searchParams,
 }: PageProps<"/[locale]/account">) {
   const { locale, t } = await resolveLocale(params);
-  const { payment } = await searchParams;
+  const { payment, show, access } = await searchParams;
+  const tab: BidsTab = show === "bid" || show === "car" ? show : "all";
   const { user } = await requireUser(locale, `/${locale}/account`);
   const { db } = getDb();
-  const [kyc, limit, status, contact] = await Promise.all([
+  const [kyc, limit, status, contact, bidding, rows, links, requests] = await Promise.all([
     kycSummary(db, user.id),
     getLimitSummary(user.id),
     onboardingStatus(db, user.id),
     readSettings(db, ["contact.email", "contact.phone"]),
+    getBiddingView(user.id),
+    bidsAndCars(db, user.id),
+    biddingLinkTemplates(),
+    customerAccessRequests(db, user.id),
   ]);
+  const overdue = rows.find((row) => row.kind === "car" && row.status === "overdue");
 
   return (
     <section className="flex flex-col gap-6">
@@ -45,9 +62,36 @@ export default async function AccountPage({
         </Alert>
       )}
 
+      {overdue?.kind === "car" && (
+        <Alert variant="destructive" className="max-w-3xl">
+          <AlertDescription>
+            {fill(t.account.dueNotice, {
+              title: bidsRowTitle(overdue, t),
+              date: overdue.dueAt ? formatDate(overdue.dueAt, locale) : "–",
+              amount: formatMoney(overdue.dueUsdCents ?? 0, "USD", locale),
+            })}
+          </AlertDescription>
+        </Alert>
+      )}
+
       <div className="grid gap-6 lg:grid-cols-2">
-        <LimitCard locale={locale} t={t} limit={limit} ready={status.ready} />
+        <LimitCard
+          locale={locale}
+          t={t}
+          limit={limit}
+          breakdown={bidding.wanted.breakdown}
+          ready={status.ready}
+        />
+        <BidManagerCard t={t} access={bidding.access} signInTemplate={links.signIn} />
+        <BidsAndCars locale={locale} t={t} rows={rows} tab={tab} />
         <SupportCard t={t} email={contact["contact.email"]} phone={contact["contact.phone"]} />
+        <OtherAuctionsCard
+          locale={locale}
+          t={t}
+          requests={requests}
+          sent={access === "sent"}
+          missing={access === "missing"}
+        />
         <DepositsCard locale={locale} t={t} limit={limit} />
 
         <Card className="[--card-spacing:--spacing(6)]">
@@ -99,6 +143,74 @@ export default async function AccountPage({
   );
 }
 
+function BreakdownLine({
+  label,
+  strong,
+  children,
+}: {
+  label: string;
+  strong?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      className={`flex justify-between gap-3 ${strong ? "border-t border-line pt-1.5 font-semibold" : ""}`}
+    >
+      <dt className={strong ? "" : "text-ink-muted"}>{label}</dt>
+      <dd className="bas-num m-0">{children}</dd>
+    </div>
+  );
+}
+
+/** Screen "Account": the customer's own BidManager account, with the sign-in link and code (C9). */
+function BidManagerCard({
+  t,
+  access,
+  signInTemplate,
+}: {
+  t: Messages;
+  access: BiddingAccess;
+  signInTemplate: string;
+}) {
+  const a = t.account;
+  const badge = {
+    ready: ["bas-badge--success", a.bmReady],
+    setting_up: ["bas-badge--info", a.bmSettingUp],
+    off: ["bas-badge--danger", a.bmOff],
+    none: ["", a.bmNone],
+  }[access.status];
+  const text = {
+    ready: a.bmText,
+    setting_up: a.bmSettingUpText,
+    off: a.bmOffText,
+    none: a.bmNoneText,
+  }[access.status];
+  return (
+    <section className="bas-card gap-4" aria-labelledby="bm-h">
+      <div className="flex items-center justify-between gap-3">
+        <h2 id="bm-h" className="text-heading-m">
+          {a.bmTitle}
+        </h2>
+        <span className={`bas-badge ${badge[0]}`}>{badge[1]}</span>
+      </div>
+      <p className="m-0 text-body text-ink-muted">{text}</p>
+      {access.status === "ready" && access.code && (
+        <>
+          <a
+            className="bas-btn bas-btn--primary w-fit gap-2"
+            href={signInLink(signInTemplate, access.code)}
+          >
+            {a.bmOpen}
+            <ExternalLink className="size-[18px]" strokeWidth={1.75} aria-hidden />
+          </a>
+          <BidManagerCode code={access.code} show={a.bmShowCode} hide={a.bmHideCode} />
+          <p className="m-0 text-body-s text-ink-subtle">{a.bmCodeNote}</p>
+        </>
+      )}
+    </section>
+  );
+}
+
 /** "Rūta K, Savanorių pr. 1, Kaunas" or "UAB Pavyzdys, …" for the profile card. */
 function invoiceLine(p: Awaited<ReturnType<typeof onboardingStatus>>["invoice"]): string {
   const name = p.type === "company" ? p.companyName : `${p.firstName} ${p.lastName}`;
@@ -109,23 +221,30 @@ function LimitCard({
   locale,
   t,
   limit,
+  breakdown,
   ready,
 }: {
   locale: Locale;
   t: Messages;
   limit: LimitSummary;
+  breakdown: LimitBreakdown;
   ready: boolean;
 }) {
   const hasLimit = limit.limitUsdCents > 0;
+  const usd = (cents: number) => formatMoney(cents, "USD", locale);
+  const taken = [
+    { cents: breakdown.unsettledWinsUsdCents, label: t.account.wonWaiting },
+    { cents: breakdown.pendingRefundsUsdCents, label: t.account.pendingRefunds },
+  ].filter((line) => line.cents > 0);
   return (
     <section className="bas-power" aria-labelledby="limit-h">
       <div className="bas-cost__head">
         <div>
           <div className="bas-label" id="limit-h">
-            {t.account.limitTitle}
+            {hasLimit ? t.account.availableTitle : t.account.limitTitle}
           </div>
           <div className="bas-fig bas-fig--xl">
-            {formatMoney(limit.limitUsdCents, "USD", locale)}
+            {usd(hasLimit ? Math.max(0, breakdown.availableUsdCents) : 0)}
           </div>
         </div>
         {hasLimit && (
@@ -136,6 +255,21 @@ function LimitCard({
           </span>
         )}
       </div>
+      {hasLimit && (
+        <dl className="m-0 grid gap-1.5 text-body-s">
+          <BreakdownLine label={t.account.limitFromDeposits}>
+            {usd(breakdown.limitUsdCents)}
+          </BreakdownLine>
+          {taken.map((line) => (
+            <BreakdownLine key={line.label} label={line.label}>
+              −{usd(line.cents)}
+            </BreakdownLine>
+          ))}
+          <BreakdownLine label={t.account.availableInBm} strong>
+            {usd(Math.max(0, breakdown.availableUsdCents))}
+          </BreakdownLine>
+        </dl>
+      )}
       <p className="m-0 text-body-s text-ink-subtle">
         {hasLimit ? t.account.limitNote : t.account.noLimit}
       </p>

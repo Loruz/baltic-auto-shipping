@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { SiteHeader, type HeaderAccount } from "@/components/site/SiteHeader";
-import { getLimitSummary } from "@/server/billing";
+import { getBiddingView } from "@/server/bidding";
 import { getSession } from "@/server/session";
 import { fontVariables } from "../fonts";
 import "../globals.css";
@@ -20,14 +20,16 @@ export async function generateMetadata({ params }: LayoutProps<"/[locale]">): Pr
   };
 }
 
-/** The signed-in customer's name and bidding limit for the header. */
+/** The signed-in customer's name and available bidding limit for the header. */
 async function headerAccount(): Promise<HeaderAccount | null> {
   const session = await getSession();
   if (!session) return null;
-  const { limitUsdCents } = await getLimitSummary(session.user.id);
+  const { wanted } = await getBiddingView(session.user.id);
   return {
     name: session.user.name || session.user.email,
-    limitUsdCents: limitUsdCents > 0 ? limitUsdCents : null,
+    // What the customer can bid with now; hidden until the first deposit is paid.
+    limitUsdCents:
+      wanted.breakdown.limitUsdCents > 0 ? Math.max(0, wanted.breakdown.availableUsdCents) : null,
   };
 }
 

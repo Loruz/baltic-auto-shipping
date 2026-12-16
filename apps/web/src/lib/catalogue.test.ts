@@ -51,11 +51,11 @@ describe("lot display helpers", () => {
     expect(formatCountdown(40 * 60_000, lt.lotCard)).toBe("40 min.");
   });
 
-  it("counts down to the cutoff, an hour before the sale, inside 24 hours", () => {
+  it("counts down to the live auction inside 24 hours", () => {
     const now = new Date("2026-11-26T12:00:00Z");
     const soon = { saleAt: new Date("2026-11-26T18:00:00Z"), status: "upcoming" };
     expect(cardWhen(soon, now, "en", en.lotCard)).toEqual({
-      text: "Closes in 5 h 0 min",
+      text: "Auction in 6 h 0 min",
       urgent: true,
     });
     const later = { saleAt: new Date("2026-11-30T15:00:00Z"), status: "upcoming" };
@@ -64,7 +64,9 @@ describe("lot display helpers", () => {
       urgent: false,
     });
     const closed = { saleAt: new Date("2026-11-26T12:30:00Z"), status: "upcoming" };
-    expect(cardWhen(closed, now, "en", en.lotCard).text).toBe("Bidding closed");
+    expect(cardWhen(closed, now, "en", en.lotCard).text).toBe("Auction in 30 min");
+    const started = { saleAt: new Date("2026-11-26T11:30:00Z"), status: "live" };
+    expect(cardWhen(started, now, "en", en.lotCard).text).toBe("Auction under way");
     expect(cardWhen({ saleAt: null, status: "upcoming" }, now, "lt", lt.lotCard).text).toBe(
       "Data dar nepaskelbta",
     );

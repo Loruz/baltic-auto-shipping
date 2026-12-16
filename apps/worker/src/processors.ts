@@ -1,5 +1,12 @@
 import { syncChanges, syncRefresh, syncResults, type LotDataProvider } from "@bas/auctions";
-import { processStripeEvents } from "@bas/billing";
+import {
+  alertOverdueWonCars,
+  pollBids,
+  pollInvoices,
+  pushBiddingAccounts,
+  type BiddingProvider,
+} from "@bas/bidmanager";
+import { processStripeEvents, sendConfirmedRefunds, type PaymentProvider } from "@bas/billing";
 import type { Db } from "@bas/db";
 import { fetchEcbRate } from "@bas/pricing/server";
 import type { Job } from "bullmq";
@@ -16,6 +23,10 @@ export interface JobContext {
   refreshRequestsPerRun: number;
   /** Saves the provider's latest quota report where /admin can read it. */
   saveProviderQuota: () => Promise<void>;
+  /** BIDDING_PROVIDER (plan §4.4). */
+  biddingProvider: BiddingProvider;
+  /** PAYMENT_PROVIDER, for refunds; null until the Stripe adapter exists. */
+  paymentProvider: PaymentProvider | null;
 }
 
 type Processor = (job: Job, ctx: JobContext) => Promise<void>;
@@ -48,6 +59,34 @@ const processors: Record<string, Processor> = {
   async "fx.fetch"(_job, { log, db }) {
     const rate = await fetchEcbRate(db);
     log.info(rate, "fx.fetch");
+  },
+  // Plan §4.4: send changed customers' switch and limits; failures retry with backoff.
+  async "bidmanager.push"(_job, { log, db, biddingProvider }) {
+    const { pushed, failed } = await pushBiddingAccounts(db, biddingProvider);
+    if (pushed > 0) log.info({ pushed }, "bidmanager.push");
+    for (const failure of failed) log.error(failure, "bidmanager push failed");
+  },
+  async "refunds.send"(_job, { log, db, paymentProvider }) {
+    if (!paymentProvider) {
+      log.warn("refunds.send skipped: no refund adapter for this PAYMENT_PROVIDER yet");
+      return;
+    }
+    const { sent, failed } = await sendConfirmedRefunds(db, paymentProvider);
+    if (sent > 0) log.info({ sent }, "refunds.send");
+    // Each failure keeps its reservation and is retried with the same key on the next run.
+    for (const failure of failed) log.error(failure, "refund failed");
+  },
+  async "bidmanager.bids"(_job, { log, db, biddingProvider }) {
+    const stored = await pollBids(db, biddingProvider);
+    if (stored > 0) log.info({ stored }, "bidmanager.bids");
+  },
+  async "bidmanager.invoices"(_job, { log, db, biddingProvider }) {
+    const result = await pollInvoices(db, biddingProvider);
+    if (result.newWins + result.cancelled > 0) log.info(result, "bidmanager.invoices");
+  },
+  async "won_cars.overdue"(_job, { log, db }) {
+    const alerted = await alertOverdueWonCars(db);
+    if (alerted > 0) log.info({ alerted }, "won_cars.overdue");
   },
   async "sync.results"(_job, { log, db, lotProvider }) {
     const run = await syncResults(db, lotProvider());

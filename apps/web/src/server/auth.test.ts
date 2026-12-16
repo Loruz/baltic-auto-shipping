@@ -90,9 +90,9 @@ describe.skipIf(!baseUrl)("auth against Postgres", () => {
 
   it("creates staff with a valid role and rejects unknown roles", async () => {
     const { user } = await auth.api.createUser({
-      body: { email: "op@demo.invalid", password: "operator-pass-1", name: "Op", role: "operator" },
+      body: { email: "op@demo.invalid", password: "support-pass-1", name: "Op", role: "support" },
     });
-    expect(user.role).toBe("operator");
+    expect(user.role).toBe("support");
 
     await expect(
       auth.api.createUser({

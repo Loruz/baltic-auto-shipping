@@ -125,9 +125,16 @@ export const limitEntryKind = pgEnum("limit_entry_kind", [
   "adjust_down", // −granted (staff correction, reason required; capped at current granted)
 ]);
 
+export const wonCarStatus = pgEnum("won_car_status", [
+  "unsettled", // won; its bid holds the limit until the broker marks it settled (C6)
+  "settled", // car, fees, shipping and customs all paid
+  "closed_forfeit", // the customer walked away; closed with a forfeit (plan §4.6)
+  "cancelled", // the auction cancelled the invoice
+]);
+
 export const actorType = pgEnum("actor_type", [
   "customer",
-  "operator",
+  "support", // broker staff (plan §5); v2.5 called them operators
   "admin",
   "system",
   "stripe",
@@ -165,7 +172,7 @@ export const user = pgTable(
     // twoFactor plugin
     twoFactorEnabled: boolean("two_factor_enabled").default(false),
   },
-  (t) => [check("user_role_chk", sql`${t.role} in ('customer','operator','admin')`)],
+  (t) => [check("user_role_chk", sql`${t.role} in ('customer','support','admin')`)],
 );
 
 export const session = pgTable(
@@ -569,7 +576,11 @@ export const deposits = pgTable(
   ],
 );
 
-/** Refund intents reserve money before calling the provider; retries keep the original amount. */
+/**
+ * Refund reservations (plan §4.6). A reservation lowers the customer's limit at once; the money is
+ * sent only after BidManager confirms the lower limit (`pushed_version >= bidding_version`).
+ * Retries keep the original amount and key. Pending = neither completed nor cancelled.
+ */
 export const depositRefundRequests = pgTable(
   "deposit_refund_requests",
   {
@@ -578,17 +589,29 @@ export const depositRefundRequests = pgTable(
       .notNull()
       .references(() => deposits.id),
     amountEurCents: cents("amount_eur_cents").notNull(),
+    /** The customer's BidManager `wanted_version` that already includes this reservation. */
+    biddingVersion: integer("bidding_version").notNull(),
     createdBy: text("created_by")
       .notNull()
       .references(() => user.id),
     createdAt: createdAt(),
+    /** Set before the provider is called: from then on the reservation can't be cancelled. */
+    sentAt: ts("sent_at"),
     completedAt: ts("completed_at"),
+    /** Staff cancelled it before the money was sent; the limit comes back. */
+    cancelledAt: ts("cancelled_at"),
+    cancelledBy: text("cancelled_by").references(() => user.id),
   },
   (t) => [
     index("deposit_refund_requests_pending_idx")
       .on(t.depositId)
-      .where(sql`${t.completedAt} is null`),
+      .where(sql`${t.completedAt} is null and ${t.cancelledAt} is null`),
     check("deposit_refund_requests_amount_chk", sql`${t.amountEurCents} > 0`),
+    check(
+      "deposit_refund_requests_state_chk",
+      sql`not (${t.completedAt} is not null and ${t.cancelledAt} is not null)
+        and not (${t.sentAt} is not null and ${t.cancelledAt} is not null)`,
+    ),
   ],
 );
 
@@ -846,6 +869,205 @@ export const fxRates = pgTable(
   (t) => [primaryKey({ columns: [t.rateDate, t.base, t.quote] })],
 );
 
+/* ───────────────────────────── BidManager (plan §4.4, §4.5) ───────────────────────────── */
+
+/**
+ * One row per customer who has bought a limit: what BidManager should have, and what it last
+ * confirmed. Any change that can alter the customer's BidManager state bumps `wanted_version`
+ * (`requestBiddingSync`); the `bidmanager.push` job computes the state from the database, sends it
+ * and records the version it confirmed (C4).
+ */
+export const bidmanagerCustomers = pgTable(
+  "bidmanager_customers",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => user.id),
+    /** BidManager's customer `_id`; null until the first push creates the customer. */
+    externalId: text("external_id").unique(),
+    /** BidManager's login `code` (C9): shown only inside the customer's account, never emailed. */
+    code: text("code"),
+    wantedVersion: integer("wanted_version").notNull().default(1),
+    pushedVersion: integer("pushed_version").notNull().default(0),
+    pushedAt: ts("pushed_at"),
+    /** What BidManager confirmed last: the on/off switch and the limits sent. */
+    pushedActive: boolean("pushed_active"),
+    pushedLimits: jsonb("pushed_limits"),
+    lastError: text("last_error"),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: ts("next_attempt_at").notNull().defaultNow(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("bidmanager_customers_behind_idx")
+      .on(t.nextAttemptAt)
+      .where(sql`${t.pushedVersion} < ${t.wantedVersion}`),
+    check("bidmanager_customers_version_chk", sql`${t.pushedVersion} <= ${t.wantedVersion}`),
+  ],
+);
+
+export const accessRequestStatus = pgEnum("access_request_status", [
+  "new",
+  "in_progress",
+  "granted",
+  "declined",
+]);
+
+/**
+ * "Request access to other auctions" (plan §4.6, C10): the customer asks, support agrees terms
+ * outside the platform, then grants a BidManager auction account or declines.
+ */
+export const accessRequests = pgTable(
+  "access_requests",
+  {
+    id: id(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id),
+    /** What the customer asked for, in their words: "Copart Canada", "Manheim"… */
+    auction: text("auction").notNull(),
+    note: text("note"),
+    status: accessRequestStatus("status").notNull().default("new"),
+    /** The BidManager auction account support assigned when granting. */
+    grantedAccountId: text("granted_account_id"),
+    staffNotes: text("staff_notes"),
+    handledBy: text("handled_by").references(() => user.id),
+    handledAt: ts("handled_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("access_requests_open_idx")
+      .on(t.createdAt)
+      .where(sql`${t.status} in ('new', 'in_progress')`),
+    index("access_requests_user_idx").on(t.userId),
+  ],
+);
+
+/** A customer's bid as BidManager reports it (`GET /bids/customer/{id}`), linked to our lot. */
+export const auctionBids = pgTable(
+  "auction_bids",
+  {
+    id: id(),
+    externalId: text("external_id").notNull().unique(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id),
+    /** BidManager's provider name: COPART, IAAI, or another auction (C10). */
+    provider: text("provider").notNull(),
+    providerRegion: text("provider_region"),
+    lotNumber: text("lot_number").notNull(),
+    /** Our catalogue lot, when we have it. */
+    lotId: bigint("lot_id", { mode: "number" }).references(() => lots.id),
+    amountUsdCents: cents("amount_usd_cents").notNull(),
+    bidType: text("bid_type"), // PREBID, BID
+    auctionPhase: text("auction_phase"), // VIRTUAL, LIVE
+    app: text("app"), // MOBILE, WEB
+    auctionAccount: text("auction_account"),
+    capturedAt: ts("captured_at").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("auction_bids_user_idx").on(t.userId, t.capturedAt),
+    index("auction_bids_lot_idx").on(t.provider, t.lotNumber),
+  ],
+);
+
+/**
+ * A car a customer won: an auction invoice made out to them in BidManager (C5). Its bid holds the
+ * limit while `unsettled` (C6). Phase 2 links shipments here.
+ */
+export const wonCars = pgTable(
+  "won_cars",
+  {
+    id: id(),
+    invoiceExternalId: text("invoice_external_id").notNull().unique(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id),
+    provider: text("provider").notNull(),
+    providerRegion: text("provider_region"),
+    lotNumber: text("lot_number").notNull(),
+    lotId: bigint("lot_id", { mode: "number" }).references(() => lots.id),
+    vin: text("vin"),
+    /** "2019 GMC Terrain SLT", from the invoice's lot data. */
+    title: text("title"),
+    imageUrl: text("image_url"),
+    bidUsdCents: cents("bid_usd_cents").notNull(),
+    invoiceTotalUsdCents: cents("invoice_total_usd_cents"),
+    dueUsdCents: cents("due_usd_cents"),
+    /** The auction invoice's due date: the payment deadline (plan §4.5). */
+    dueAt: ts("due_at"),
+    invoiceOpen: boolean("invoice_open").notNull().default(true),
+    invoiceStatus: text("invoice_status"),
+    invoiceLot: jsonb("invoice_lot"),
+    status: wonCarStatus("status").notNull().default("unsettled"),
+    settledAt: ts("settled_at"),
+    settledBy: text("settled_by").references(() => user.id),
+    closedAt: ts("closed_at"),
+    closeReason: text("close_reason"),
+    overdueAlertedAt: ts("overdue_alerted_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("won_cars_user_idx").on(t.userId, t.status),
+    check("won_cars_bid_chk", sql`${t.bidUsdCents} > 0`),
+  ],
+);
+
+/*
+ * The local stand-in for BidManager (BIDDING_PROVIDER=fake, never in production): its customers,
+ * bids and invoices live here so the web app's demo pages and the worker share them (plan §6).
+ */
+export const fakeBmCustomers = pgTable("fake_bm_customers", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  email: text("email"),
+  phoneNumber: text("phone_number"),
+  address: text("address"),
+  code: text("code").notNull().unique(),
+  active: boolean("active").notNull().default(true),
+  bidLimits: jsonb("bid_limits"),
+  accountIds: jsonb("account_ids").notNull().default([]),
+  createdAt: createdAt(),
+});
+
+export const fakeBmBids = pgTable("fake_bm_bids", {
+  id: text("id").primaryKey(),
+  customerId: text("customer_id")
+    .notNull()
+    .references(() => fakeBmCustomers.id),
+  provider: text("provider").notNull(),
+  providerRegion: text("provider_region").notNull(),
+  lotNumber: text("lot_number").notNull(),
+  /** Whole US dollars, as BidManager reports amounts. */
+  bid: integer("bid").notNull(),
+  type: text("type").notNull(),
+  auctionPhase: text("auction_phase").notNull(),
+  capturedAt: ts("captured_at").notNull().defaultNow(),
+});
+
+export const fakeBmInvoices = pgTable("fake_bm_invoices", {
+  id: text("id").primaryKey(),
+  customerId: text("customer_id")
+    .notNull()
+    .references(() => fakeBmCustomers.id),
+  provider: text("provider").notNull(),
+  providerRegion: text("provider_region").notNull(),
+  lotNumber: text("lot_number").notNull(),
+  vin: text("vin"),
+  lot: jsonb("lot"),
+  bid: integer("bid").notNull(),
+  total: integer("total").notNull(),
+  due: integer("due").notNull(),
+  dueDate: ts("due_date").notNull(),
+  open: boolean("open").notNull().default(true),
+  canceled: boolean("canceled").notNull().default(false),
+  createdAt: createdAt(),
+});
+
 /* ───────────────────────────── Customer features ───────────────────────────── */
 
 export const favorites = pgTable(
@@ -913,9 +1135,9 @@ export const siteSettings = pgTable("site_settings", {
 });
 
 /**
- * Every staff (admin/operator) action: refunds, forfeits, bid results, rate edits,
+ * Every staff (admin/support) action: refunds, forfeits, settled cars, suspensions, rate edits,
  * settings. System and webhook changes are NOT written here; they are recorded in
- * bid_events / buying_power_entries / deposit_transactions with actor_type.
+ * limit_entries / deposit_transactions with actor_type.
  */
 export const auditLog = pgTable(
   "audit_log",
