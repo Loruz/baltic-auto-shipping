@@ -86,18 +86,22 @@ async function pushOne(db: Db, provider: BiddingProvider, userId: string): Promi
           .update(bidmanagerCustomers)
           .set({ externalId: customer.id, code: customer.code })
           .where(eq(bidmanagerCustomers.userId, userId));
-        // Assigned even while switched off: the ID is saved only with its accounts, so a later
-        // switch-on (which skips this branch) never leaves the customer without them.
-        for (const accountId of await accountsToAssign(tx, provider)) {
-          await provider.assignAccount(customer.id, accountId);
-        }
       }
     }
     if (externalId) {
+      // The switch and limits go first: if assigning the accounts below fails, a suspension or
+      // refund has still reached BidManager.
       await provider.updateCustomer(externalId, {
         active: wanted.active,
         bidLimits: wanted.bidLimits,
       });
+    }
+    if (externalId && !row.externalId) {
+      // Assigned even while switched off: the ID is saved only with its accounts, so a later
+      // switch-on (which skips this step) never leaves the customer without them.
+      for (const accountId of await accountsToAssign(tx, provider)) {
+        await provider.assignAccount(externalId, accountId);
+      }
     }
 
     await tx

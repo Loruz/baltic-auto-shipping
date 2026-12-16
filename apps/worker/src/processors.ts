@@ -73,7 +73,7 @@ const processors: Record<string, Processor> = {
       return;
     }
     const { sent, held, failed } = await sendConfirmedRefunds(db, paymentProvider, {
-      commitmentsFor: (userId) => freshCommitments(db, biddingProvider, userId),
+      commitmentsFor: (userIds) => freshCommitments(db, biddingProvider, userIds),
     });
     if (sent > 0) log.info({ sent }, "refunds.send");
     // A held refund waits for its car to be settled or its auction to end; staff see why.

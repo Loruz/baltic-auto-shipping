@@ -2,12 +2,7 @@
  * What BidManager should have for one customer (plan §4.4 "Wanted state", "Wanted limits"),
  * always computed from the database at push time, so it can never drift from the ledger.
  */
-import {
-  activeLotsCountFor,
-  activePresets,
-  grantedLimit,
-  pendingRefundsUsdCents,
-} from "@bas/billing";
+import { activeLotsCountFor, activePresets, limitAndPendingRefunds } from "@bas/billing";
 import type { Db, Tx } from "@bas/db";
 import { customerProfiles, wonCars } from "@bas/db/schema";
 import { readSettings } from "@bas/db/settings";
@@ -27,15 +22,16 @@ export interface LimitBreakdown {
 }
 
 export async function limitBreakdown(db: Db | Tx, userId: string): Promise<LimitBreakdown> {
-  const [limitUsdCents, settings, refundsUsdCents, [wins]] = await Promise.all([
-    grantedLimit(db, userId),
+  // One statement for the limit and the pending refunds, so both come from the same moment.
+  const [limits, settings, [wins]] = await Promise.all([
+    limitAndPendingRefunds(db, userId),
     readSettings(db, ["limits.subtract_unsettled_wins"]),
-    pendingRefundsUsdCents(db, userId),
     db
       .select({ total: sql<string>`coalesce(sum(${wonCars.bidUsdCents}), 0)` })
       .from(wonCars)
       .where(and(eq(wonCars.userId, userId), eq(wonCars.status, "unsettled"))),
   ]);
+  const { grantedUsdCents: limitUsdCents, pendingRefundsUsdCents: refundsUsdCents } = limits;
   const unsettledWinsUsdCents = settings["limits.subtract_unsettled_wins"]
     ? Number(wins?.total ?? 0)
     : 0;

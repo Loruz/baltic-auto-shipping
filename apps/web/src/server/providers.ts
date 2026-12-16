@@ -96,7 +96,7 @@ export async function sendRefundsNow(): Promise<void> {
   try {
     const { db } = getDb();
     await sendConfirmedRefunds(db, getPaymentProvider(), {
-      commitmentsFor: (userId) => freshCommitments(db, getBiddingProvider(), userId),
+      commitmentsFor: (userIds) => freshCommitments(db, getBiddingProvider(), userIds),
     });
   } catch (error) {
     console.error("sending refunds failed; the worker retries", error);

@@ -228,13 +228,47 @@ describe.skipIf(!baseUrl)("BidManager integration against Postgres", () => {
     expect(await stored()).toBe(101);
   });
 
-  it("fresh commitments read a bid the poll has not stored yet", async () => {
+  it("fresh commitments read bids and invoices the polls have not stored yet", async () => {
     const userId = await customerWithLimit();
     await push();
     const customerId = (await row(userId)).externalId!;
     await fakePlaceBid(db, { customerId, provider: "IAAI", lotNumber: "8888", amountUsd: 3_000 });
-    expect((await openCommitments(db, userId)).activeBidsUsdCents).toBe(0);
-    expect((await freshCommitments(db, provider, userId)).activeBidsUsdCents).toBe(300_000);
+    // An auction that already ended with an invoice: no longer an active bid, but a won car.
+    await fakeWinLot(db, { customerId, provider: "COPART", lotNumber: "8889", bidUsd: 3_000 });
+    expect(await openCommitments(db, userId)).toEqual({
+      unsettledWonCars: 0,
+      activeBidsUsdCents: 0,
+    });
+    expect((await freshCommitments(db, provider, [userId])).get(userId)).toEqual({
+      unsettledWonCars: 1,
+      activeBidsUsdCents: 300_000,
+    });
+  });
+
+  it("a suspension reaches BidManager even while assigning the accounts keeps failing", async () => {
+    const userId = await customerWithLimit();
+    const assign = vi.spyOn(provider, "assignAccount").mockRejectedValue(new Error("timeout"));
+    try {
+      expect((await pushBiddingAccounts(db, provider)).failed).toHaveLength(1);
+      await setSuspended(db, {
+        userId,
+        suspended: true,
+        reason: "chargeback",
+        staffUserId: userId,
+      });
+      await db
+        .update(bidmanagerCustomers)
+        .set({ nextAttemptAt: sql`now()` })
+        .where(eq(bidmanagerCustomers.userId, userId));
+      expect((await pushBiddingAccounts(db, provider)).failed).toHaveLength(1);
+    } finally {
+      assign.mockRestore();
+    }
+    const [created] = await db
+      .select()
+      .from(fakeBmCustomers)
+      .where(eq(fakeBmCustomers.email, `${userId}@demo.invalid`));
+    expect(created).toMatchObject({ active: false });
   });
 
   it("a top-up raises the limits; a suspension switches the customer off", async () => {

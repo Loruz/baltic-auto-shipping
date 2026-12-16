@@ -2,7 +2,7 @@
  * "Request access to other auctions" (plan §4.6, C10). The customer asks; support agrees any fee
  * outside the platform, then assigns a BidManager auction account or declines.
  */
-import type { Db } from "@bas/db";
+import type { Db, Tx } from "@bas/db";
 import { accessRequests, auditLog, bidmanagerCustomers, user } from "@bas/db/schema";
 import { queueBrokerMessage, queueCustomerMessage } from "@bas/notifications";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
@@ -143,7 +143,9 @@ export async function answerAccessRequest(
     if (!account || !isUsAccount(account)) throw new AccessRequestError("ACCOUNT_NOT_ALLOWED");
   }
 
-  const found = await db.transaction(async (tx) => {
+  // Locks the open request and checks it. A grant also saves its account before BidManager is
+  // called, so a lost answer can't be followed by a decline.
+  const claim = async (tx: Tx) => {
     const [row] = await tx
       .select({ request: accessRequests, externalId: bidmanagerCustomers.externalId })
       .from(accessRequests)
@@ -162,20 +164,15 @@ export async function answerAccessRequest(
     }
     if (input.status === "granted") {
       if (!row.externalId) throw new AccessRequestError("NO_BIDMANAGER_CUSTOMER");
-      // Saved before BidManager is called, so a lost answer can't be followed by a decline.
       await tx
         .update(accessRequests)
         .set({ grantedAccountId: input.accountId, updatedAt: sql`now()` })
         .where(eq(accessRequests.id, input.requestId));
     }
     return row;
-  });
+  };
 
-  if (input.status === "granted") {
-    await provider.assignAccount(found.externalId!, input.accountId);
-  }
-
-  await db.transaction(async (tx) => {
+  const finish = async (tx: Tx, found: Awaited<ReturnType<typeof claim>>) => {
     const closes = input.status !== "in_progress";
     const [updated] = await tx
       .update(accessRequests)
@@ -207,7 +204,17 @@ export async function answerAccessRequest(
         ...(input.status === "granted" ? { accountId: input.accountId } : {}),
       },
     });
-  });
+  };
+
+  if (input.status !== "granted") {
+    // Check and write under one lock: a grant either waits and finds the request closed, or has
+    // already saved its account, which refuses the decline.
+    await db.transaction(async (tx) => finish(tx, await claim(tx)));
+    return;
+  }
+  const found = await db.transaction(claim);
+  await provider.assignAccount(found.externalId!, input.accountId);
+  await db.transaction(async (tx) => finish(tx, found));
 }
 
 /** Only US auction accounts are ever assigned (C12). */

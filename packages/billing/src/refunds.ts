@@ -15,6 +15,7 @@ import {
   depositRefundRequests,
   depositTransactions,
   deposits,
+  limitAccounts,
   wonCars,
 } from "@bas/db/schema";
 import { queueCustomerMessage } from "@bas/notifications";
@@ -29,7 +30,7 @@ import {
   type StaffDepositAction,
 } from "./deposits.ts";
 import { BillingError } from "./errors.ts";
-import { grantedLimit, limitFor, postEntry } from "./ledger.ts";
+import { limitFor, postEntry } from "./ledger.ts";
 import type { PaymentProvider } from "./types.ts";
 
 /**
@@ -43,32 +44,56 @@ export interface OpenCommitments {
 }
 
 /**
- * Reads the customer's open commitments fresh (from @bas/bidmanager's `freshCommitments`: their
- * bids re-read from BidManager). The worker and the web app pass it in, so billing doesn't depend
- * on the BidManager package.
+ * Reads open commitments fresh for these customers (from @bas/bidmanager's `freshCommitments`:
+ * their bids, then the broker's invoices, re-read from BidManager). The worker and the web app pass
+ * it in, so billing doesn't depend on the BidManager package.
  */
-export type CommitmentsFor = (userId: string) => Promise<OpenCommitments>;
+export type CommitmentsFor = (userIds: string[]) => Promise<Map<string, OpenCommitments>>;
 
-/** The limit pending refund reservations take off the customer, in USD cents. */
-export async function pendingRefundsUsdCents(db: Db | Tx, userId: string): Promise<number> {
+export interface LimitAndPendingRefunds {
+  grantedUsdCents: number;
+  /** The limit pending refund reservations take off, in USD cents. */
+  pendingRefundsUsdCents: number;
+}
+
+/**
+ * The granted limit and the pending refunds, read in one statement so both come from the same
+ * moment: read apart, a refund completing in between would leave the old limit with its
+ * reservation already gone, and the limit left would look larger than it is.
+ */
+export async function limitAndPendingRefunds(
+  db: Db | Tx,
+  userId: string,
+): Promise<LimitAndPendingRefunds> {
   const rows = await db
     .select({
+      grantedUsdCents: limitAccounts.grantedUsdCents,
       amountEurCents: depositRefundRequests.amountEurCents,
       depositEurCents: deposits.amountEurCents,
       grantsLimitUsdCents: deposits.grantsLimitUsdCents,
     })
-    .from(depositRefundRequests)
-    .innerJoin(deposits, eq(deposits.id, depositRefundRequests.depositId))
-    .where(and(eq(deposits.userId, userId), pendingReservation));
-  return rows.reduce(
-    (sum, row) =>
-      sum +
-      limitFor(row.amountEurCents, {
-        amountEurCents: row.depositEurCents,
-        grantsLimitUsdCents: row.grantsLimitUsdCents,
-      }),
-    0,
-  );
+    .from(limitAccounts)
+    .leftJoin(deposits, eq(deposits.userId, limitAccounts.userId))
+    .leftJoin(
+      depositRefundRequests,
+      and(eq(depositRefundRequests.depositId, deposits.id), pendingReservation),
+    )
+    .where(eq(limitAccounts.userId, userId));
+  if (rows.length === 0) throw new Error(`No limit account for user ${userId}`);
+  let pending = 0;
+  for (const row of rows) {
+    if (row.amountEurCents === null) continue;
+    pending += limitFor(row.amountEurCents, {
+      amountEurCents: row.depositEurCents!,
+      grantsLimitUsdCents: row.grantsLimitUsdCents!,
+    });
+  }
+  return { grantedUsdCents: rows[0]!.grantedUsdCents, pendingRefundsUsdCents: pending };
+}
+
+/** The limit pending refund reservations take off the customer, in USD cents. */
+export async function pendingRefundsUsdCents(db: Db | Tx, userId: string): Promise<number> {
+  return (await limitAndPendingRefunds(db, userId)).pendingRefundsUsdCents;
 }
 
 /**
@@ -103,10 +128,8 @@ export async function reserveRefund(
     if (input.commitments.unsettledWonCars > 0) {
       throw new BillingError("REFUND_BLOCKED_WON_CARS");
     }
-    const limitAfter =
-      (await grantedLimit(tx, deposit.userId)) -
-      (await pendingRefundsUsdCents(tx, deposit.userId)) -
-      limitFor(amount, deposit);
+    const now = await limitAndPendingRefunds(tx, deposit.userId);
+    const limitAfter = now.grantedUsdCents - now.pendingRefundsUsdCents - limitFor(amount, deposit);
     if (input.commitments.activeBidsUsdCents > Math.max(0, limitAfter)) {
       throw new BillingError("REFUND_BLOCKED_ACTIVE_BIDS");
     }
@@ -138,7 +161,8 @@ export async function refundHold(
   commitments: OpenCommitments,
 ): Promise<"REFUND_BLOCKED_WON_CARS" | "REFUND_BLOCKED_ACTIVE_BIDS" | null> {
   if (commitments.unsettledWonCars > 0) return "REFUND_BLOCKED_WON_CARS";
-  const limitLeft = (await grantedLimit(db, userId)) - (await pendingRefundsUsdCents(db, userId));
+  const now = await limitAndPendingRefunds(db, userId);
+  const limitLeft = now.grantedUsdCents - now.pendingRefundsUsdCents;
   return commitments.activeBidsUsdCents > Math.max(0, limitLeft)
     ? "REFUND_BLOCKED_ACTIVE_BIDS"
     : null;
@@ -166,7 +190,9 @@ const noNewWinBlocksSending = or(
 /**
  * Step 2 for Stripe deposits (worker job `refunds.send`). Before the first send, fresh
  * commitments are checked (`refundHold`); a held refund waits, and is checked again next run,
- * until the car is settled, the auction ends or staff cancel it. A provider failure keeps the
+ * until the car is settled, the auction ends or staff cancel it. Every confirmed reservation is
+ * looked at, retries of started sends first, so held ones never crowd out the rest; `limit` caps
+ * the sends per run. A provider failure keeps the
  * reservation, marked sent: the next run retries with the same key and amount, so the provider
  * refunds once. The response and the `refund.created` webhook both complete it.
  */
@@ -191,15 +217,30 @@ export async function sendConfirmedRefunds(
     .where(
       and(pendingReservation, isNotNull(deposits.stripePaymentIntentId), confirmedByBidManager),
     )
-    .orderBy(asc(depositRefundRequests.createdAt))
-    .limit(limit);
+    .orderBy(sql`${depositRefundRequests.sentAt} is null`, asc(depositRefundRequests.createdAt));
   let sent = 0;
   const held: { idempotencyKey: string; reason: string }[] = [];
   const failed: { idempotencyKey: string; error: string }[] = [];
+  const toCheck = [...new Set(due.filter((r) => !r.sentAt).map((r) => r.userId))];
+  let commitments = new Map<string, OpenCommitments>();
+  if (toCheck.length > 0) {
+    try {
+      commitments = await commitmentsFor(toCheck);
+    } catch (error) {
+      // Without fresh commitments no new send starts; retries of started sends still go ahead.
+      const message = error instanceof Error ? error.message : String(error);
+      for (const row of due.filter((r) => !r.sentAt)) {
+        failed.push({ idempotencyKey: row.idempotencyKey, error: message });
+      }
+    }
+  }
   for (const { idempotencyKey, sentAt, userId } of due) {
+    if (sent >= limit) break;
     try {
       if (!sentAt) {
-        const reason = await refundHold(db, userId, await commitmentsFor(userId));
+        const fresh = commitments.get(userId);
+        if (!fresh) continue; // reading commitments failed; recorded above
+        const reason = await refundHold(db, userId, fresh);
         if (reason) {
           held.push({ idempotencyKey, reason });
           continue;

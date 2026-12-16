@@ -41,6 +41,7 @@ import {
   remainingEurCents,
   reserveRefund,
   sendConfirmedRefunds,
+  limitAndPendingRefunds,
   startCheckout,
   storeStripeEvent,
   type BillingErrorCode,
@@ -145,15 +146,22 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
   });
   /**
    * Stands in for @bas/bidmanager's `freshCommitments`: unsettled won cars from the database, and
-   * the active bids a test sets in `activeBidsNow`.
+   * the active bids a test sets per customer in `activeBids`.
    */
-  let activeBidsNow = 0;
-  const commitmentsFor = async (userId: string): Promise<OpenCommitments> => {
-    const cars = await db
-      .select({ id: wonCars.id })
-      .from(wonCars)
-      .where(and(eq(wonCars.userId, userId), eq(wonCars.status, "unsettled")));
-    return { unsettledWonCars: cars.length, activeBidsUsdCents: activeBidsNow };
+  const activeBids = new Map<string, number>();
+  const commitmentsFor = async (userIds: string[]) => {
+    const result = new Map<string, OpenCommitments>();
+    for (const userId of userIds) {
+      const cars = await db
+        .select({ id: wonCars.id })
+        .from(wonCars)
+        .where(and(eq(wonCars.userId, userId), eq(wonCars.status, "unsettled")));
+      result.set(userId, {
+        unsettledWonCars: cars.length,
+        activeBidsUsdCents: activeBids.get(userId) ?? 0,
+      });
+    }
+    return result;
   };
   const sendRefunds = () => sendConfirmedRefunds(db, provider, { commitmentsFor });
   /** What the bidmanager.push job records once BidManager confirms the latest state. */
@@ -499,7 +507,7 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
     await reserveRefund(db, refundAction(deposit.id, userId));
     await confirmBidManager(userId);
     // Read fresh after the confirmation: a $3,000 bid the full refund would leave uncovered.
-    activeBidsNow = 300_000;
+    activeBids.set(userId, 300_000);
     const spy = vi.spyOn(provider, "refund");
     try {
       expect(await sendRefunds()).toMatchObject({
@@ -507,12 +515,49 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
         held: [{ reason: "REFUND_BLOCKED_ACTIVE_BIDS" }],
       });
       expect(spy).not.toHaveBeenCalled();
-      activeBidsNow = 0; // the auction ended without a win
+      activeBids.delete(userId); // the auction ended without a win
       expect((await sendRefunds()).sent).toBe(1);
     } finally {
-      activeBidsNow = 0;
+      activeBids.delete(userId);
       spy.mockRestore();
     }
+  });
+
+  it("held refunds never crowd out a later one that may be sent", async () => {
+    const heldUsers: string[] = [];
+    for (let i = 0; i < 11; i++) {
+      const userId = await customer();
+      const deposit = await payByCard(userId);
+      await reserveRefund(db, refundAction(deposit.id, userId));
+      await confirmBidManager(userId);
+      activeBids.set(userId, 100_000);
+      heldUsers.push(userId);
+    }
+    const userId = await customer();
+    const deposit = await payByCard(userId);
+    await reserveRefund(db, refundAction(deposit.id, userId));
+    await confirmBidManager(userId);
+    try {
+      const run = await sendRefunds();
+      expect(run.held).toHaveLength(11);
+      expect(run.sent).toBe(1);
+      expect(await depositRow(deposit.id)).toMatchObject({ status: "closed" });
+    } finally {
+      for (const id of heldUsers) activeBids.delete(id);
+    }
+    // Once their bids are gone the held ones go out, at most 10 a run.
+    expect((await sendRefunds()).sent).toBe(10);
+    expect((await sendRefunds()).sent).toBe(1);
+  });
+
+  it("reads the limit and the pending refunds together", async () => {
+    const userId = await customer();
+    const deposit = await payByCard(userId);
+    await reserveRefund(db, { ...refundAction(deposit.id, userId), amountEurCents: 48_450 });
+    expect(await limitAndPendingRefunds(db, userId)).toEqual({
+      grantedUsdCents: STANDARD_USD,
+      pendingRefundsUsdCents: 500_000,
+    });
   });
 
   it("two refunds at once on one customer can't both pass the active-bids check", async () => {

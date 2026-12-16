@@ -16,7 +16,7 @@ import {
   type wonCarStatus,
 } from "@bas/db/schema";
 import { and, desc, eq, sql } from "drizzle-orm";
-import { pollCustomerBids } from "./poll.ts";
+import { pollCustomerBids, pollInvoices } from "./poll.ts";
 import type { BiddingProvider } from "./types.ts";
 
 export type WonCarStatus = (typeof wonCarStatus.enumValues)[number];
@@ -230,16 +230,21 @@ export async function openCommitments(
 }
 
 /**
- * `openCommitments` with the customer's bids first read fresh from BidManager. Used once BidManager
- * confirmed a refund's lower limit, before money goes out (billing's `CommitmentsFor`).
+ * `openCommitments` read fresh from BidManager, for refunds whose lower limit BidManager confirmed
+ * (billing's `CommitmentsFor`). Every customer's bids are read first, then the broker's invoices
+ * once: an auction that ends between the two reads is then caught either as an active bid or as a
+ * won car. (A win with no invoice yet still isn't seen: plan §4.6 counts Active bids only.)
  */
 export async function freshCommitments(
   db: Db,
   provider: BiddingProvider,
-  userId: string,
-): Promise<OpenCommitments> {
-  await pollCustomerBids(db, provider, userId);
-  return openCommitments(db, userId);
+  userIds: string[],
+): Promise<Map<string, OpenCommitments>> {
+  for (const userId of userIds) await pollCustomerBids(db, provider, userId);
+  await pollInvoices(db, provider);
+  const result = new Map<string, OpenCommitments>();
+  for (const userId of userIds) result.set(userId, await openCommitments(db, userId));
+  return result;
 }
 
 /* ───────────────────────────── Won cars in /admin ───────────────────────────── */
