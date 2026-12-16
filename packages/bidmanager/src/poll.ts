@@ -7,8 +7,8 @@ import type { Db, Tx } from "@bas/db";
 import { requestBiddingSync } from "@bas/db/bidding-sync";
 import { auctionBids, bidmanagerCustomers, lots, wonCars } from "@bas/db/schema";
 import { queueBrokerMessage, queueCustomerMessage } from "@bas/notifications";
-import { and, eq, isNotNull, isNull, lt, sql } from "drizzle-orm";
-import type { BiddingProvider, BmInvoice } from "./types.ts";
+import { and, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import type { BiddingProvider, BmBid, BmInvoice } from "./types.ts";
 
 /** BidManager's provider names for the auctions our catalogue holds. */
 const CATALOGUE_SOURCES: Record<string, "copart" | "iaai"> = { COPART: "copart", IAAI: "iaai" };
@@ -40,37 +40,52 @@ async function linkedCustomers(db: Db): Promise<Map<string, string>> {
 
 /**
  * The `bidmanager.bids` job: each customer's bids, newest first, stopping at the first page with
- * nothing new. Returns the number of new bids stored.
+ * nothing new. A customer's new bids are saved only after the last page is read: if a page fails,
+ * nothing is saved and the next run starts again from page 1, so older pages are never skipped.
+ * Returns the number of new bids stored.
  */
 export async function pollBids(db: Db, provider: BiddingProvider): Promise<number> {
   let stored = 0;
   for (const [externalId, userId] of await linkedCustomers(db)) {
+    const fresh: BmBid[] = [];
     for (let page = 1; ; page++) {
       const { items, hasNextPage } = await provider.listCustomerBids(externalId, page);
-      let fresh = 0;
-      for (const bid of items) {
-        const inserted = await db
-          .insert(auctionBids)
-          .values({
-            externalId: bid.id,
-            userId,
-            provider: bid.provider,
-            providerRegion: bid.providerRegion,
-            lotNumber: bid.lotNumber,
-            lotId: await catalogueLotId(db, bid.provider, bid.lotNumber),
-            amountUsdCents: cents(bid.amountUsd)!,
-            bidType: bid.type,
-            auctionPhase: bid.auctionPhase,
-            app: bid.app,
-            auctionAccount: bid.auctionAccount,
-            capturedAt: bid.capturedAt,
-          })
-          .onConflictDoNothing({ target: auctionBids.externalId })
-          .returning({ id: auctionBids.id });
-        fresh += inserted.length;
-      }
-      stored += fresh;
-      if (!hasNextPage || fresh === 0) break;
+      const known = items.length
+        ? await db
+            .select({ externalId: auctionBids.externalId })
+            .from(auctionBids)
+            .where(
+              inArray(
+                auctionBids.externalId,
+                items.map((bid) => bid.id),
+              ),
+            )
+        : [];
+      const knownIds = new Set(known.map((row) => row.externalId));
+      const newOnPage = items.filter((bid) => !knownIds.has(bid.id));
+      fresh.push(...newOnPage);
+      if (!hasNextPage || newOnPage.length === 0) break;
+    }
+    for (const bid of fresh) {
+      const inserted = await db
+        .insert(auctionBids)
+        .values({
+          externalId: bid.id,
+          userId,
+          provider: bid.provider,
+          providerRegion: bid.providerRegion,
+          lotNumber: bid.lotNumber,
+          lotId: await catalogueLotId(db, bid.provider, bid.lotNumber),
+          amountUsdCents: cents(bid.amountUsd)!,
+          bidType: bid.type,
+          auctionPhase: bid.auctionPhase,
+          app: bid.app,
+          auctionAccount: bid.auctionAccount,
+          capturedAt: bid.capturedAt,
+        })
+        .onConflictDoNothing({ target: auctionBids.externalId })
+        .returning({ id: auctionBids.id });
+      stored += inserted.length;
     }
   }
   return stored;

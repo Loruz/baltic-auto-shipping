@@ -14,9 +14,10 @@ import {
   depositRefundRequests,
   depositTransactions,
   deposits,
+  wonCars,
 } from "@bas/db/schema";
 import { queueCustomerMessage } from "@bas/notifications";
-import { and, asc, eq, gte, isNotNull, sql } from "drizzle-orm";
+import { and, asc, eq, gte, isNotNull, notExists, or, sql } from "drizzle-orm";
 import {
   audit,
   checkDeduction,
@@ -82,6 +83,14 @@ export async function reserveRefund(
       }
       return;
     }
+    // One refund decision per customer at a time: two refunds on different deposits must each
+    // see the other's reservation when they work out the limit left.
+    const [owner] = await tx
+      .select({ userId: deposits.userId })
+      .from(deposits)
+      .where(eq(deposits.id, input.depositId));
+    if (!owner) throw new BillingError("DEPOSIT_NOT_FOUND");
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`refund:${owner.userId}`}))`);
     const { deposit, amount } = await checkDeduction(tx, input.depositId, input.amountEurCents);
     if (input.commitments.unsettledWonCars > 0) {
       throw new BillingError("REFUND_BLOCKED_WON_CARS");
@@ -116,6 +125,20 @@ const confirmedByBidManager = gte(
 );
 
 /**
+ * A win found after the reservation (the invoice poll can run after the check) holds the money
+ * until the car is settled or staff cancel the refund. Once a send has started, it is finished:
+ * the provider may already be moving the money.
+ */
+const noNewWinBlocksSending = or(
+  isNotNull(depositRefundRequests.sentAt),
+  notExists(
+    sql`(select 1 from ${deposits} join ${wonCars} on ${wonCars.userId} = ${deposits.userId}
+          where ${deposits.id} = ${depositRefundRequests.depositId}
+            and ${wonCars.status} = 'unsettled')`,
+  ),
+)!;
+
+/**
  * Step 2 for Stripe deposits (worker job `refunds.send`). A provider failure keeps the
  * reservation, marked sent: the next run retries with the same key and amount, so the provider
  * refunds once. The response and the `refund.created` webhook both complete it.
@@ -131,7 +154,12 @@ export async function sendConfirmedRefunds(
     .innerJoin(deposits, eq(deposits.id, depositRefundRequests.depositId))
     .innerJoin(bidmanagerCustomers, eq(bidmanagerCustomers.userId, deposits.userId))
     .where(
-      and(pendingReservation, isNotNull(deposits.stripePaymentIntentId), confirmedByBidManager),
+      and(
+        pendingReservation,
+        isNotNull(deposits.stripePaymentIntentId),
+        confirmedByBidManager,
+        noNewWinBlocksSending,
+      ),
     )
     .orderBy(asc(depositRefundRequests.createdAt))
     .limit(limit);
@@ -152,10 +180,17 @@ export async function sendConfirmedRefunds(
 
 async function sendRefund(db: Db, provider: PaymentProvider, idempotencyKey: string) {
   // Marking it sent first means staff can no longer cancel money that may already be moving.
+  // The won-car check runs again in this statement, in case a win arrived since the list.
   const [request] = await db
     .update(depositRefundRequests)
     .set({ sentAt: sql`coalesce(${depositRefundRequests.sentAt}, now())` })
-    .where(and(eq(depositRefundRequests.idempotencyKey, idempotencyKey), pendingReservation))
+    .where(
+      and(
+        eq(depositRefundRequests.idempotencyKey, idempotencyKey),
+        pendingReservation,
+        noNewWinBlocksSending,
+      ),
+    )
     .returning();
   if (!request) return false;
   const [deposit] = await db.select().from(deposits).where(eq(deposits.id, request.depositId));
@@ -212,6 +247,12 @@ export async function recordManualRefund(
         ),
       );
     if (!confirmed) throw new BillingError("REFUND_NOT_CONFIRMED");
+    const [wonCar] = await tx
+      .select({ id: wonCars.id })
+      .from(wonCars)
+      .where(and(eq(wonCars.userId, deposit.userId), eq(wonCars.status, "unsettled")))
+      .limit(1);
+    if (wonCar) throw new BillingError("REFUND_BLOCKED_WON_CARS");
 
     const [row] = await tx
       .insert(depositTransactions)

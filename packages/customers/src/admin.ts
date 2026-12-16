@@ -102,7 +102,9 @@ export async function exportInvoiceDetails(
           input.onlyNew ? isNull(customerProfiles.invoiceDetailsLockedAt) : undefined,
         ),
       )
-      .orderBy(user.createdAt);
+      .orderBy(user.createdAt)
+      // The rows written to the CSV are the rows locked: a customer edit waits for this export.
+      .for("update", { of: customerProfiles });
     const complete = rows.filter(({ profile }) => hasCompleteInvoiceDetails(profile));
     const toLock = complete.filter(({ profile }) => !profile.invoiceDetailsLockedAt);
     if (input.lock && toLock.length > 0) {

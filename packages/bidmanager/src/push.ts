@@ -8,6 +8,7 @@ import { bidmanagerCustomers, customerProfiles, user } from "@bas/db/schema";
 import { readSettings } from "@bas/db/settings";
 import { queueCustomerMessage } from "@bas/notifications";
 import { and, asc, eq, lt, lte, sql } from "drizzle-orm";
+import { isUsAccount } from "./access.ts";
 import type { BiddingProvider, BmCustomer } from "./types.ts";
 import { wantedState, type WantedState } from "./wanted.ts";
 
@@ -69,17 +70,23 @@ async function pushOne(db: Db, provider: BiddingProvider, userId: string): Promi
     const wanted = await wantedState(tx, userId);
     let externalId = row.externalId;
     let created = false;
-    // Nothing to set up yet: a customer with no limit gets no BidManager account.
-    if (!externalId && wanted.active) {
+    if (!externalId) {
+      // Look the customer up even when they should now be inactive: an earlier run may have
+      // created them and failed before saving the ID, and that account must be switched off.
+      // A customer with no limit and no account yet gets none.
       const customer = await ensureRemoteCustomer(tx, provider, userId, wanted);
-      externalId = customer.id;
-      created = true;
-      await tx
-        .update(bidmanagerCustomers)
-        .set({ externalId: customer.id, code: customer.code })
-        .where(eq(bidmanagerCustomers.userId, userId));
-      for (const accountId of await accountsToAssign(tx, provider)) {
-        await provider.assignAccount(customer.id, accountId);
+      if (customer) {
+        externalId = customer.id;
+        created = wanted.active;
+        await tx
+          .update(bidmanagerCustomers)
+          .set({ externalId: customer.id, code: customer.code })
+          .where(eq(bidmanagerCustomers.userId, userId));
+        if (wanted.active) {
+          for (const accountId of await accountsToAssign(tx, provider)) {
+            await provider.assignAccount(customer.id, accountId);
+          }
+        }
       }
     }
     if (externalId) {
@@ -109,17 +116,21 @@ async function pushOne(db: Db, provider: BiddingProvider, userId: string): Promi
 
 /**
  * Finds the customer by email first: an earlier run may have created them and crashed before
- * saving the ID (the API has no search by our own ID). Otherwise creates them.
+ * saving the ID (the API has no search by our own ID). Otherwise creates them, but only when they
+ * should be active; returns null when there is nothing to set up.
  */
 async function ensureRemoteCustomer(
   tx: Tx,
   provider: BiddingProvider,
   userId: string,
   wanted: WantedState,
-): Promise<BmCustomer> {
-  const contact = await customerContact(tx, userId);
-  const existing = await provider.findCustomerByEmail(contact.email);
+): Promise<BmCustomer | null> {
+  const [account] = await tx.select({ email: user.email }).from(user).where(eq(user.id, userId));
+  if (!account) throw new Error(`No user ${userId}`);
+  const existing = await provider.findCustomerByEmail(account.email);
   if (existing) return existing;
+  if (!wanted.active) return null;
+  const contact = await customerContact(tx, userId);
   return provider.createCustomer({
     ...contact,
     active: wanted.active,
@@ -159,7 +170,7 @@ async function accountsToAssign(tx: Tx, provider: BiddingProvider): Promise<stri
     "bidmanager.account_ids",
   ]);
   return (await provider.listAccounts())
-    .filter((account) => account.region.toUpperCase() === "USA")
+    .filter(isUsAccount)
     .map((account) => account.id)
     .filter((id) => configured.length === 0 || configured.includes(id));
 }

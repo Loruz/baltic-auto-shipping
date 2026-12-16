@@ -12,7 +12,13 @@ export type AccessRequestStatus = (typeof accessRequests.$inferSelect)["status"]
 const OPEN: AccessRequestStatus[] = ["new", "in_progress"];
 
 export class AccessRequestError extends Error {
-  constructor(readonly code: "REQUEST_NOT_OPEN" | "NO_BIDMANAGER_CUSTOMER" | "AUCTION_REQUIRED") {
+  constructor(
+    readonly code:
+      | "REQUEST_NOT_OPEN"
+      | "NO_BIDMANAGER_CUSTOMER"
+      | "AUCTION_REQUIRED"
+      | "ACCOUNT_NOT_ALLOWED",
+  ) {
     super(code);
     this.name = "AccessRequestError";
   }
@@ -107,6 +113,8 @@ export async function adminAccessRequests(
 /**
  * Support's answer. "in_progress" only saves notes; "granted" assigns the auction account in
  * BidManager first, then records it and emails the customer; "declined" closes the request.
+ * The request stays locked from the check to the write, so a decline at the same moment waits
+ * and then finds the request closed. Only US accounts can be granted (C12).
  */
 export async function answerAccessRequest(
   db: Db,
@@ -126,21 +134,27 @@ export async function answerAccessRequest(
         accountId: string;
       },
 ): Promise<void> {
-  const [found] = await db
-    .select({ request: accessRequests, externalId: bidmanagerCustomers.externalId })
-    .from(accessRequests)
-    .leftJoin(bidmanagerCustomers, eq(bidmanagerCustomers.userId, accessRequests.userId))
-    .where(eq(accessRequests.id, input.requestId));
-  if (!found || !OPEN.includes(found.request.status)) {
-    throw new AccessRequestError("REQUEST_NOT_OPEN");
-  }
   if (input.status === "granted") {
-    if (!found.externalId) throw new AccessRequestError("NO_BIDMANAGER_CUSTOMER");
-    // Assigning twice is harmless, so a retry after a crash below is safe.
-    await provider.assignAccount(found.externalId, input.accountId);
+    const account = (await provider.listAccounts()).find((a) => a.id === input.accountId);
+    if (!account || !isUsAccount(account)) throw new AccessRequestError("ACCOUNT_NOT_ALLOWED");
   }
 
   await db.transaction(async (tx) => {
+    const [found] = await tx
+      .select({ request: accessRequests, externalId: bidmanagerCustomers.externalId })
+      .from(accessRequests)
+      .leftJoin(bidmanagerCustomers, eq(bidmanagerCustomers.userId, accessRequests.userId))
+      .where(eq(accessRequests.id, input.requestId))
+      .for("update", { of: accessRequests });
+    if (!found || !OPEN.includes(found.request.status)) {
+      throw new AccessRequestError("REQUEST_NOT_OPEN");
+    }
+    if (input.status === "granted") {
+      if (!found.externalId) throw new AccessRequestError("NO_BIDMANAGER_CUSTOMER");
+      // Assigning twice is harmless, so a retry after a failure below is safe.
+      await provider.assignAccount(found.externalId, input.accountId);
+    }
+
     const closes = input.status !== "in_progress";
     const [updated] = await tx
       .update(accessRequests)
@@ -174,3 +188,6 @@ export async function answerAccessRequest(
     });
   });
 }
+
+/** Only US auction accounts are ever assigned (C12). */
+export const isUsAccount = (account: { region: string }) => account.region.toUpperCase() === "USA";

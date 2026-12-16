@@ -152,6 +152,54 @@ describe.skipIf(!baseUrl)("BidManager integration against Postgres", () => {
     expect((await row(userId)).externalId).toBe(created[0]!.id);
   });
 
+  it("switches off a customer created before a crash who should now be inactive", async () => {
+    const userId = await customerWithLimit();
+    const update = vi.spyOn(provider, "updateCustomer").mockRejectedValueOnce(new Error("timeout"));
+    expect((await pushBiddingAccounts(db, provider)).failed).toHaveLength(1);
+    update.mockRestore();
+    expect((await row(userId)).externalId).toBeNull();
+
+    // Suspended (or fully refunded) before the retry: the account made before the crash must go off.
+    await setSuspended(db, { userId, suspended: true, reason: "chargeback", staffUserId: userId });
+    await db
+      .update(bidmanagerCustomers)
+      .set({ nextAttemptAt: new Date() })
+      .where(eq(bidmanagerCustomers.userId, userId));
+    await push();
+    expect((await row(userId)).externalId).not.toBeNull();
+    expect((await remote(userId)).active).toBe(false);
+    expect(await messages(userId, "customer.bidding_ready")).toHaveLength(0);
+  });
+
+  it("a bid poll that fails on a later page saves nothing, so the retry reads every page", async () => {
+    const userId = await customerWithLimit();
+    await push();
+    const customerId = (await row(userId)).externalId!;
+    // 101 bids: one more than the fake's page of 100. One lot, so the cars-at-once limit allows it.
+    for (let i = 0; i < 101; i++) {
+      const placed = await fakePlaceBid(db, {
+        customerId,
+        provider: "IAAI",
+        lotNumber: "7777",
+        amountUsd: 100 + i,
+      });
+      expect(placed.ok).toBe(true);
+    }
+    const original = provider.listCustomerBids.bind(provider);
+    const list = vi
+      .spyOn(provider, "listCustomerBids")
+      .mockImplementation(async (id, page) =>
+        id === customerId && page === 2 ? Promise.reject(new Error("timeout")) : original(id, page),
+      );
+    await expect(pollBids(db, provider)).rejects.toThrow("timeout");
+    list.mockRestore();
+    await pollBids(db, provider);
+    const [{ count }] = (await db.execute(
+      sql`select count(*)::int as count from auction_bids where user_id = ${userId}`,
+    )) as unknown as [{ count: number }];
+    expect(count).toBe(101);
+  });
+
   it("a top-up raises the limits; a suspension switches the customer off", async () => {
     const userId = await customerWithLimit();
     await push();
@@ -315,20 +363,32 @@ describe.skipIf(!baseUrl)("BidManager integration against Postgres", () => {
       );
     expect(broker?.payload).toMatchObject({ auction: "Copart Canada" });
 
-    // Before the first push there is no BidManager customer to give the account to.
-    const grant = () =>
+    const grant = (accountId = "fake-copart-usa") =>
       answerAccessRequest(db, provider, {
         requestId,
         staffUserId: userId,
         status: "granted",
-        accountId: "fake-copart-can",
+        accountId,
       });
+    // Canadian accounts are never assigned (C12).
+    await expect(grant("fake-copart-can")).rejects.toSatisfy(
+      (error) => error instanceof AccessRequestError && error.code === "ACCOUNT_NOT_ALLOWED",
+    );
+    // Before the first push there is no BidManager customer to give the account to.
     await expect(grant()).rejects.toSatisfy(
       (error) => error instanceof AccessRequestError && error.code === "NO_BIDMANAGER_CUSTOMER",
     );
-    await push();
+    await db
+      .insert(siteSettings)
+      .values({ key: "bidmanager.account_ids", value: ["fake-iaai-usa"] });
+    try {
+      await push();
+    } finally {
+      await db.delete(siteSettings).where(eq(siteSettings.key, "bidmanager.account_ids"));
+    }
+    expect((await remote(userId)).accountIds).toEqual(["fake-iaai-usa"]);
     await grant();
-    expect((await remote(userId)).accountIds).toContain("fake-copart-can");
+    expect((await remote(userId)).accountIds).toContain("fake-copart-usa");
     expect(await messages(userId, "customer.access_granted")).toHaveLength(1);
     await expect(grant()).rejects.toSatisfy(
       (error) => error instanceof AccessRequestError && error.code === "REQUEST_NOT_OPEN",
@@ -343,5 +403,38 @@ describe.skipIf(!baseUrl)("BidManager integration against Postgres", () => {
     });
     const [row] = await db.select().from(accessRequests).where(eq(accessRequests.id, declined));
     expect(row).toMatchObject({ status: "declined", staffNotes: "Not offered" });
+  });
+
+  it("a decline sent while a grant is talking to BidManager waits, then finds it answered", async () => {
+    const userId = await customerWithLimit();
+    await push();
+    const requestId = await requestAuctionAccess(db, { userId, auction: "Copart" });
+    let decline: Promise<void> | undefined;
+    const original = provider.assignAccount.bind(provider);
+    const assign = vi.spyOn(provider, "assignAccount").mockImplementation(async (...args) => {
+      decline = answerAccessRequest(db, provider, {
+        requestId,
+        staffUserId: userId,
+        status: "declined",
+      });
+      // Give the decline time to reach the database and wait on the lock.
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      return original(...args);
+    });
+    try {
+      await answerAccessRequest(db, provider, {
+        requestId,
+        staffUserId: userId,
+        status: "granted",
+        accountId: "fake-copart-usa",
+      });
+    } finally {
+      assign.mockRestore();
+    }
+    await expect(decline).rejects.toSatisfy(
+      (error) => error instanceof AccessRequestError && error.code === "REQUEST_NOT_OPEN",
+    );
+    const [request] = await db.select().from(accessRequests).where(eq(accessRequests.id, requestId));
+    expect(request).toMatchObject({ status: "granted", grantedAccountId: "fake-copart-usa" });
   });
 });

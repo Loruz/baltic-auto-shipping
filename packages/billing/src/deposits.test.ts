@@ -455,6 +455,45 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
     expect(await remainingEurCents(db, deposit.id)).toBe(0);
   });
 
+  it("a win found after the reservation holds the money until the car is settled", async () => {
+    const userId = await customer();
+    const deposit = await payByCard(userId);
+    await reserveRefund(db, refundAction(deposit.id, userId));
+    // The invoice poll finds a win after the check, before the money is sent.
+    const [car] = await db
+      .insert(wonCars)
+      .values({
+        invoiceExternalId: `inv_${randomUUID()}`,
+        userId,
+        provider: "COPART",
+        lotNumber: "87654321",
+        bidUsdCents: 300_000,
+      })
+      .returning();
+    await confirmBidManager(userId);
+    expect(await sendConfirmedRefunds(db, provider)).toEqual({ sent: 0, failed: [] });
+
+    await db.update(wonCars).set({ status: "settled" }).where(eq(wonCars.id, car!.id));
+    expect((await sendConfirmedRefunds(db, provider)).sent).toBe(1);
+  });
+
+  it("two refunds at once on one customer can't both pass the active-bids check", async () => {
+    const userId = await customer();
+    const first = await payByCard(userId);
+    const second = await payByCard(userId);
+    // Bids need one deposit's limit: either refund alone is fine, both together are not.
+    const commitments = { unsettledWonCars: 0, activeBidsUsdCents: STANDARD_USD };
+    const results = await Promise.allSettled([
+      reserveRefund(db, { ...refundAction(first.id, userId), commitments }),
+      reserveRefund(db, { ...refundAction(second.id, userId), commitments }),
+    ]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const [refused] = results.filter((r) => r.status === "rejected");
+    expect((refused as PromiseRejectedResult).reason).toMatchObject({
+      code: "REFUND_BLOCKED_ACTIVE_BIDS",
+    });
+  });
+
   it("a manual payment is refunded by staff, only after BidManager confirms", async () => {
     const userId = await customer();
     const depositId = await recordManualPayment(db, {
@@ -477,6 +516,20 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
     // The worker never sends a manual payment's money.
     await confirmBidManager(userId);
     expect((await sendConfirmedRefunds(db, provider)).sent).toBe(0);
+
+    // A win found after the reservation blocks it too, until the car is settled.
+    const [car] = await db
+      .insert(wonCars)
+      .values({
+        invoiceExternalId: `inv_${randomUUID()}`,
+        userId,
+        provider: "IAAI",
+        lotNumber: "11223344",
+        bidUsdCents: 100_000,
+      })
+      .returning();
+    await expectCode(record(), "REFUND_BLOCKED_WON_CARS");
+    await db.update(wonCars).set({ status: "settled" }).where(eq(wonCars.id, car!.id));
 
     await record();
     await expectCode(record(), "REFUND_NOT_PENDING");

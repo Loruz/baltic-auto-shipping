@@ -1,4 +1,9 @@
-import { adminAccessRequests, type AdminAccessRequestRow, type BmAccount } from "@bas/bidmanager";
+import {
+  adminAccessRequests,
+  isUsAccount,
+  type AdminAccessRequestRow,
+  type BmAccount,
+} from "@bas/bidmanager";
 import Link from "next/link";
 import { AdminNotice } from "@/components/admin/AdminNotice";
 import { AdminTabs } from "@/components/admin/AdminTabs";
@@ -29,8 +34,9 @@ export default async function AccessRequestsPage({
   const all = await adminAccessRequests(getDb().db);
   const open = all.filter((r) => r.status === "new" || r.status === "in_progress");
   const rows = show === "all" ? all : open;
-  // Every auction account the broker's API key sees; the US ones are already on every customer.
-  const accounts = open.length > 0 ? await getBiddingProvider().listAccounts() : [];
+  // The US auction accounts the broker's API key sees; Canadian ones are never assigned (C12).
+  const accounts =
+    open.length > 0 ? (await getBiddingProvider().listAccounts()).filter(isUsAccount) : [];
 
   return (
     <section className="space-y-4">
