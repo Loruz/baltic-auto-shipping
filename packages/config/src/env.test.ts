@@ -14,6 +14,8 @@ const realProviders = {
   KYC_PROVIDER: "ondato",
   PAYMENT_PROVIDER: "stripe",
   VIES_PROVIDER: "vies",
+  BIDDING_PROVIDER: "bidmanager",
+  BIDMANAGER_API_KEY: "test-key",
   EMAIL_TRANSPORT: "resend",
   TELEGRAM_TRANSPORT: "bot",
 };

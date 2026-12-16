@@ -5,6 +5,8 @@ import {
   type LotDataProvider,
   type SavedQuota,
 } from "@bas/auctions";
+import { FakePaymentProvider, storeStripeEvent } from "@bas/billing";
+import { createBiddingProvider } from "@bas/bidmanager";
 import { parseServerEnv } from "@bas/config/env";
 import { createDb } from "@bas/db";
 import { Queue, Worker } from "bullmq";
@@ -78,6 +80,20 @@ const ctx = {
   lotProvider: currentLotProvider,
   refreshRequestsPerRun: env.SYNC_REFRESH_REQUESTS_PER_RUN,
   saveProviderQuota,
+  // The fake's refunds emit the same events Stripe would; the worker processes them as usual.
+  paymentProvider:
+    env.PAYMENT_PROVIDER === "fake"
+      ? new FakePaymentProvider({
+          checkoutUrl: () => {
+            throw new Error("The worker never starts a checkout");
+          },
+          emit: (event) => storeStripeEvent(database.db, event),
+        })
+      : null,
+  biddingProvider: createBiddingProvider(env.BIDDING_PROVIDER, database.db, {
+    apiKey: env.BIDMANAGER_API_KEY,
+    baseUrl: env.BIDMANAGER_BASE_URL,
+  }),
 };
 const workers = queueNames.map((name) => {
   const worker = new Worker(name, processorFor(name, ctx), {

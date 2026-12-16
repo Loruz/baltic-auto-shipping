@@ -1,7 +1,7 @@
+import { depositOffer } from "@bas/billing";
 import type { Locale, Messages } from "@bas/i18n";
 import { rateCardForLot } from "@bas/pricing";
 import {
-  biddingCutoff,
   catalogueQuery,
   getLotDetail,
   parseCatalogueParams,
@@ -15,12 +15,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { CopyValue, LotGallery } from "@/components/catalogue/LotGallery";
+import { BidPanel, type BidderView } from "@/components/bidding/BidPanel";
 import { LandedCost, type CarFacts } from "@/components/pricing/LandedCost";
 import {
   auctionUrl,
   damageLabel,
   formatAgo,
-  formatCountdown,
   formatOdometer,
   formatSaleTime,
   fuelLabel,
@@ -37,8 +37,9 @@ import {
 } from "@/lib/catalogue";
 import { fill, resolveLocale } from "@/lib/locale";
 import { formatDate, formatMoney } from "@/lib/money";
-import { getLimitSummary } from "@/server/billing";
+import { getBiddingView } from "@/server/bidding";
 import { getDb } from "@/server/db";
+import { biddingLinkTemplates } from "@/server/providers";
 import { getPricing } from "@/server/pricing";
 import { getSession } from "@/server/session";
 
@@ -139,11 +140,13 @@ export default async function LotPage({
   const now = new Date();
   const { db } = getDb();
   const session = await getSession();
-  const [vinRows, similar, limit, pricing] = await Promise.all([
+  const [vinRows, similar, bidding, pricing, links, offer] = await Promise.all([
     vinHistory(db, lot.vehicleId, lot.id),
     similarSales(db, v, { now, excludeLotId: lot.id }),
-    session ? getLimitSummary(session.user.id) : Promise.resolve(null),
+    session ? getBiddingView(session.user.id) : Promise.resolve(null),
     getPricing(),
+    biddingLinkTemplates(),
+    depositOffer(db, null),
   ]);
 
   const title = vehicleTitle(v) || `${sourceName(lot.source)} ${lot.externalLotId}`;
@@ -154,10 +157,14 @@ export default async function LotPage({
     ? `${sentenceCase(lot.titleType)}${lot.titleState ? ` (${lot.titleState})` : ""}`
     : null;
   const open = lot.status === "upcoming" || lot.status === "live";
-  const cutoff = lot.saleAt ? biddingCutoff(lot.saleAt) : null;
-  const left = cutoff ? cutoff.getTime() - now.getTime() : null;
   const tab = history === "vin" ? "vin" : "similar";
-  const hasLimit = limit !== null && limit.limitUsdCents > 0;
+  const bidder: BidderView | null = bidding && {
+    status: bidding.access.status,
+    availableUsdCents: bidding.wanted.breakdown.availableUsdCents,
+    activeLotsCount: bidding.wanted.activeLotsCount,
+  };
+  const standard = offer.presets.find((p) => p.code === "standard") ?? offer.presets[0];
+  const example = standard?.quote ?? null;
   const lotPath = `/${locale}/lot/${lot.source}/${encodeURIComponent(lot.externalLotId)}`;
   const makeQuery = parseCatalogueParams({ make: v.make ?? undefined });
   const money = (cents: number) => formatMoney(cents, "USD", locale);
@@ -429,7 +436,7 @@ export default async function LotPage({
           </div>
 
           <aside
-            aria-label={L.bidTitle}
+            aria-label={L.bidInBidManager}
             className="flex min-w-0 max-w-[420px] flex-[3_1_320px] flex-col gap-4"
           >
             <section className="bas-card gap-4" style={{ boxShadow: "var(--ds-shadow-raised)" }}>
@@ -455,62 +462,20 @@ export default async function LotPage({
                 </span>
               </div>
 
-              {open && cutoff && left !== null && (
-                <div
-                  className="flex items-center justify-between gap-2.5 rounded-md px-3.5 py-2.5 text-sm"
-                  style={{
-                    background: left > 0 ? "var(--ds-accent-soft)" : "var(--ds-surface-sunken)",
-                  }}
-                >
-                  <span>
-                    {fill(left > 0 ? L.closesAt : L.closedAt, {
-                      date: formatSaleTime(cutoff, locale),
-                    })}
-                  </span>
-                  {left > 0 && left < 86_400_000 && (
-                    <strong className="whitespace-nowrap" style={{ color: "var(--ds-accent)" }}>
-                      {formatCountdown(left, t.lotCard)}
-                    </strong>
-                  )}
-                </div>
-              )}
-              {open && !lot.saleAt && <p className="m-0 text-sm text-ink-muted">{L.noDate}</p>}
-
-              {open && (
-                <>
-                  {hasLimit && (
-                    <dl className="m-0 flex justify-between text-sm">
-                      <dt className="text-ink-muted">{L.available}</dt>
-                      <dd className="bas-num m-0 font-semibold">
-                        {money(limit?.limitUsdCents ?? 0)}
-                      </dd>
-                    </dl>
-                  )}
-                  {!session ? (
-                    <Link
-                      className="bas-btn bas-btn--bid bas-btn--block h-[52px] text-base"
-                      href={`/${locale}/sign-in?next=${encodeURIComponent(lotPath)}` as Route}
-                    >
-                      {L.signInToBid}
-                    </Link>
-                  ) : !hasLimit ? (
-                    <>
-                      <p className="m-0 text-sm">{L.buyPlan}</p>
-                      <Link
-                        className="bas-btn bas-btn--primary bas-btn--block"
-                        href={`/${locale}/plans`}
-                      >
-                        {L.choosePlan}
-                      </Link>
-                    </>
-                  ) : (
-                    <p className="m-0 rounded-md bg-brand-soft px-3.5 py-2.5 text-sm text-brand">
-                      {L.bidSoon}
-                    </p>
-                  )}
-                  <p className="m-0 text-[13px] leading-[18px] text-ink-subtle">{L.bidNote}</p>
-                </>
-              )}
+              <BidPanel
+                locale={locale}
+                t={t}
+                lot={{
+                  source: lot.source,
+                  externalLotId: lot.externalLotId,
+                  saleAt: lot.saleAt,
+                  open,
+                }}
+                now={now}
+                bidder={bidder}
+                lotLinkTemplate={links.lot}
+                example={example}
+              />
             </section>
             {open &&
               (pricing ? (

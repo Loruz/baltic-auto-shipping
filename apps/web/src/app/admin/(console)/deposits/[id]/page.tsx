@@ -1,4 +1,10 @@
-import { adminDepositDetail, type AdminDepositDetail } from "@bas/billing";
+import {
+  adminDepositDetail,
+  refundHold,
+  type AdminDepositDetail,
+  type OpenCommitments,
+} from "@bas/billing";
+import { adminWonCars, freshCommitments, openCommitments } from "@bas/bidmanager";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { randomUUID } from "node:crypto";
@@ -9,9 +15,16 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { bidCarTitle } from "@/lib/catalogue";
 import { formatDateTime, formatExchangeRate, formatMoney } from "@/lib/money";
-import { deductDepositAction, refundDepositAction } from "@/server/admin-actions";
+import {
+  cancelRefundAction,
+  deductDepositAction,
+  recordManualRefundAction,
+  refundDepositAction,
+} from "@/server/admin-actions";
 import { getDb } from "@/server/db";
+import { getBiddingProvider } from "@/server/providers";
 import { requireAdmin } from "@/server/session";
 
 type Transaction = AdminDepositDetail["transactions"][number];
@@ -33,12 +46,16 @@ export default async function DepositPage({
   await requireAdmin();
   const { id } = await params;
   const { error, done } = await searchParams;
-  const deposit = /^\d+$/.test(id) ? await adminDepositDetail(getDb().db, Number(id)) : null;
+  const { db } = getDb();
+  const deposit = /^\d+$/.test(id) ? await adminDepositDetail(db, Number(id)) : null;
   if (!deposit) notFound();
+  const [commitments, openCars] = await Promise.all([
+    openCommitments(db, deposit.userId),
+    adminWonCars(db, { open: true, userId: deposit.userId }),
+  ]);
+  const hold = await refundHoldNow(db, deposit);
 
   const canAct = deposit.status === "succeeded" && deposit.remainingEurCents > 0;
-  // Manual payments are refunded outside Stripe; that flow arrives with the support tools.
-  const stripePaid = deposit.paymentMethod !== "manual";
 
   return (
     <section className="max-w-5xl space-y-6">
@@ -96,14 +113,13 @@ export default async function DepositPage({
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-6">
-            {deposit.pendingRefunds.map((p) => (
-              <Alert key={p.idempotencyKey} variant="warning">
-                <AlertDescription>
-                  A refund of {eur(p.amountEurCents)} was sent on{" "}
-                  {formatDateTime(p.createdAt, "en")} but the payment provider has not confirmed it.
-                  That amount is held back.
-                </AlertDescription>
-              </Alert>
+            {deposit.pendingRefunds.map((request) => (
+              <PendingRefund
+                key={request.idempotencyKey}
+                depositId={deposit.id}
+                request={request}
+                hold={hold}
+              />
             ))}
             {!canAct ? (
               <p className="text-ink-muted">
@@ -112,14 +128,20 @@ export default async function DepositPage({
               </p>
             ) : (
               <>
-                {stripePaid && (
-                  <form action={refundDepositAction} className="space-y-3">
-                    <h3 className="text-heading-s">Refund to the customer</h3>
-                    <Hidden depositId={deposit.id} />
-                    <AmountField id="refund-amount" left={deposit.remainingEurCents} />
-                    <Button>Refund</Button>
-                  </form>
-                )}
+                <form action={refundDepositAction} className="space-y-3">
+                  <h3 className="text-heading-s">Refund to the customer</h3>
+                  <p className="text-body-s text-ink-muted">
+                    The limit goes down in BidManager first. The money is sent once BidManager
+                    confirms
+                    {deposit.paymentMethod === "manual"
+                      ? "; you then return it outside Stripe and record it here."
+                      : ", usually within a minute."}
+                  </p>
+                  <RefundBlockers commitments={commitments} />
+                  <Hidden depositId={deposit.id} />
+                  <AmountField id="refund-amount" left={deposit.remainingEurCents} />
+                  <Button disabled={commitments.unsettledWonCars > 0}>Start refund</Button>
+                </form>
 
                 <form action={deductDepositAction} className="space-y-3 border-t border-line pt-6">
                   <h3 className="text-heading-s">Keep money from the deposit</h3>
@@ -136,6 +158,28 @@ export default async function DepositPage({
                     </label>
                   </fieldset>
                   <AmountField id="deduct-amount" left={deposit.remainingEurCents} />
+                  {openCars.length > 0 && (
+                    <div className="space-y-1">
+                      <Label htmlFor="deduct-car">Won car it covers (forfeit only)</Label>
+                      <select
+                        id="deduct-car"
+                        name="wonCarId"
+                        className="h-9 w-full rounded-md border border-line bg-surface px-2"
+                        defaultValue=""
+                      >
+                        <option value="">None</option>
+                        {openCars.map((car) => (
+                          <option key={car.id} value={car.id}>
+                            {bidCarTitle(car, `${car.provider} lot ${car.lotNumber}`)} ·{" "}
+                            {usd(car.bidUsdCents)}
+                          </option>
+                        ))}
+                      </select>
+                      <p className="text-body-s text-ink-muted">
+                        The car is closed and stops holding the customer&apos;s limit.
+                      </p>
+                    </div>
+                  )}
                   <div className="space-y-1">
                     <Label htmlFor="deduct-reason">Reason</Label>
                     <Input
@@ -215,6 +259,121 @@ function priceLine(deposit: AdminDepositDetail): string {
   const rate = formatExchangeRate(deposit.appliedRate, "en");
   const ecb = formatExchangeRate(deposit.ecbRate, "en");
   return `${usd(deposit.depositUsdCents)} × ${rate} (ECB ${ecb} + ${deposit.fxMarginPercent}%) = ${eur(deposit.amountEurCents)}`;
+}
+
+/** Plan §4.6: what stops a refund now, from BidManager's bids and won cars. */
+function RefundBlockers({ commitments }: { commitments: OpenCommitments }) {
+  if (commitments.unsettledWonCars === 0 && commitments.activeBidsUsdCents === 0) return null;
+  return (
+    <Alert variant="warning">
+      <AlertDescription>
+        {commitments.unsettledWonCars > 0
+          ? `${commitments.unsettledWonCars} won car(s) not settled yet: settle or close them first.`
+          : `Active bids total ${usd(commitments.activeBidsUsdCents)}. A refund must leave at least that much limit; a full refund needs no active bids.`}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+type Hold = Awaited<ReturnType<typeof refundHold>> | "BIDMANAGER_UNREACHABLE";
+
+/**
+ * Once BidManager confirmed a reservation and before money goes out, the same check the worker
+ * makes: the customer's bids read fresh from BidManager, then `refundHold` (plan §4.6).
+ */
+async function refundHoldNow(
+  db: ReturnType<typeof getDb>["db"],
+  deposit: AdminDepositDetail,
+): Promise<Hold> {
+  const waiting = deposit.pendingRefunds.some(
+    (r) => !r.sentAt && r.stage !== "waiting_for_bidmanager",
+  );
+  if (!waiting) return null;
+  try {
+    const fresh = (await freshCommitments(db, getBiddingProvider(), [deposit.userId])).get(
+      deposit.userId,
+    );
+    if (!fresh || fresh instanceof Error) throw fresh ?? new Error("No commitments read");
+    return await refundHold(db, deposit.userId, fresh);
+  } catch (error) {
+    console.error("reading bids from BidManager failed", error);
+    return "BIDMANAGER_UNREACHABLE";
+  }
+}
+
+const HOLD: Record<NonNullable<Hold>, string> = {
+  REFUND_BLOCKED_WON_CARS:
+    "Held: the customer won a car that is not settled yet. Don't send the money: settle the car, or cancel the refund.",
+  REFUND_BLOCKED_ACTIVE_BIDS:
+    "Held: the customer's active bids need more limit than this refund leaves. Don't send the money until those auctions end, or cancel the refund.",
+  BIDMANAGER_UNREACHABLE:
+    "Couldn't read the customer's bids from BidManager. Don't send the money yet; reload the page in a minute.",
+};
+
+const STAGE: Record<AdminDepositDetail["pendingRefunds"][number]["stage"], string> = {
+  waiting_for_bidmanager: "Waiting for BidManager to confirm the lower limit.",
+  sending: "BidManager confirmed. Sending the refund to the payment provider.",
+  record_manual_refund:
+    "BidManager confirmed. Return the money outside Stripe, then record it with the bank reference.",
+};
+
+function PendingRefund({
+  depositId,
+  request,
+  hold,
+}: {
+  depositId: number;
+  request: AdminDepositDetail["pendingRefunds"][number];
+  hold: Hold;
+}) {
+  const held = hold && !request.sentAt && request.stage !== "waiting_for_bidmanager";
+  const fields = (
+    <>
+      <input type="hidden" name="depositId" value={depositId} />
+      <input type="hidden" name="requestKey" value={request.idempotencyKey} />
+    </>
+  );
+  return (
+    <Alert variant="warning">
+      <AlertDescription className="space-y-3">
+        <p>
+          Refund of {eur(request.amountEurCents)} started {formatDateTime(request.createdAt, "en")}.{" "}
+          {request.sentAt
+            ? "Sent; waiting for the payment provider."
+            : held
+              ? HOLD[hold]
+              : STAGE[request.stage]}{" "}
+          That amount is held back.
+        </p>
+        {held && request.stage === "record_manual_refund" && (
+          <p className="text-body-s">
+            Already sent the money? Record it with the bank reference so the ledger matches.
+          </p>
+        )}
+        {request.stage === "record_manual_refund" && (
+          <form action={recordManualRefundAction} className="flex flex-wrap gap-2">
+            {fields}
+            <Input
+              name="reference"
+              required
+              aria-label="Bank reference"
+              placeholder="Bank reference"
+              className="max-w-xs"
+            />
+            <Button size="sm">Record refund</Button>
+          </form>
+        )}
+        {!request.sentAt && (
+          <form action={cancelRefundAction}>
+            {fields}
+            <Button size="sm" variant="outline">
+              Cancel refund
+            </Button>
+          </form>
+        )}
+      </AlertDescription>
+    </Alert>
+  );
 }
 
 /** A fresh key per page view: a double click sends the same key, so it acts only once. */

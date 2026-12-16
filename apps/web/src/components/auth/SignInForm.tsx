@@ -8,9 +8,10 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { TextField } from "@/components/forms/TextField";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { FieldGroup, FieldSeparator } from "@/components/ui/field";
+import { FieldGroup } from "@/components/ui/field";
 import { authClient } from "@/lib/auth-client";
+import { SubmitButton } from "@/components/auth/SubmitButton";
+import { GoogleButton } from "./GoogleButton";
 import { signInSchema, type AuthMessages, type SignInValues } from "./schemas";
 
 interface Props {
@@ -41,11 +42,17 @@ export function SignInForm({ locale, next, googleEnabled, t }: Props) {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-6">
       {failed && (
         <Alert variant="destructive">
           <AlertDescription>{t.auth.genericError}</AlertDescription>
         </Alert>
+      )}
+      {googleEnabled && (
+        <>
+          <GoogleButton label={t.auth.continueWithGoogle} callbackURL={next} />
+          <div className="bas-or">{t.auth.orWithEmail}</div>
+        </>
       )}
       <form onSubmit={form.handleSubmit(onSubmit)} noValidate>
         <FieldGroup>
@@ -62,41 +69,19 @@ export function SignInForm({ locale, next, googleEnabled, t }: Props) {
             label={t.auth.password}
             type="password"
             autoComplete="current-password"
+            labelAside={
+              <Link
+                href={`/${locale}/forgot-password`}
+                className="text-sm font-semibold text-brand hover:text-ink"
+              >
+                {t.auth.forgotPassword}
+              </Link>
+            }
           />
-          <Button type="submit" className="w-full" disabled={form.formState.isSubmitting}>
-            {t.auth.signIn}
-          </Button>
+          <SubmitButton pending={form.formState.isSubmitting}>{t.auth.signIn}</SubmitButton>
         </FieldGroup>
       </form>
-      {googleEnabled && (
-        <>
-          <FieldSeparator />
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full"
-            onClick={() => authClient.signIn.social({ provider: "google", callbackURL: next })}
-          >
-            {t.auth.continueWithGoogle}
-          </Button>
-        </>
-      )}
-      <div className="space-y-1 text-body-s">
-        <p>
-          <Link
-            href={`/${locale}/forgot-password`}
-            className="text-brand underline underline-offset-4"
-          >
-            {t.auth.forgotPassword}
-          </Link>
-        </p>
-        <p className="text-ink-muted">
-          {t.auth.noAccount}{" "}
-          <Link href={`/${locale}/sign-up`} className="text-brand underline underline-offset-4">
-            {t.auth.signUp}
-          </Link>
-        </p>
-      </div>
+      <p className="m-0 text-[13px] leading-[18px] text-ink-subtle">{t.auth.staffNote}</p>
     </div>
   );
 }

@@ -33,7 +33,7 @@ export async function requireStaff(): Promise<Session> {
   return session;
 }
 
-/** Admin-only console pages and actions (plan §5: deposits, plans). Operators get a 404. */
+/** Admin-only console pages and actions (plan §5: money, plans, exports). Support gets a 404. */
 export async function requireAdmin(): Promise<Session> {
   const session = await requireStaff();
   if (session.user.role !== "admin") notFound();

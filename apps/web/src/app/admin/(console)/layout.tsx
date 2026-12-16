@@ -8,7 +8,12 @@ import { requireStaff } from "@/server/session";
 export default async function ConsoleLayout({ children }: LayoutProps<"/admin">) {
   const { user } = await requireStaff();
   type NavLink = { href: Route; label: string };
-  const links: NavLink[] = [{ href: "/admin", label: "Console" }];
+  const links: NavLink[] = [
+    { href: "/admin", label: "Console" },
+    { href: "/admin/customers", label: "Customers" },
+    { href: "/admin/won-cars", label: "Won cars" },
+    { href: "/admin/access-requests", label: "Access requests" },
+  ];
   if (user.role === "admin") {
     links.push(
       { href: "/admin/deposits", label: "Deposits" },

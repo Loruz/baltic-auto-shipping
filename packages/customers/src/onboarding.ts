@@ -5,7 +5,7 @@
 import type { Db, Tx } from "@bas/db";
 import { customerProfiles, user } from "@bas/db/schema";
 import { readSettings } from "@bas/db/settings";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import {
   hasCompleteInvoiceDetails,
   invoiceDetailsSchema,
@@ -182,10 +182,18 @@ export async function saveInvoiceDetails(
     ? await checkVatNumber(vat, columns.vatNumber, details.country, current)
     : { result: null, verifiedAt: null };
 
-  await db
+  // Checked again in the write: an export may have locked the details during the VIES check.
+  const [saved] = await db
     .update(customerProfiles)
     .set({ ...columns, vatVerifiedAt: checked.verifiedAt, updatedAt: sql`now()` })
-    .where(eq(customerProfiles.userId, input.userId));
+    .where(
+      and(
+        eq(customerProfiles.userId, input.userId),
+        input.byStaff ? undefined : isNull(customerProfiles.invoiceDetailsLockedAt),
+      ),
+    )
+    .returning({ userId: customerProfiles.userId });
+  if (!saved) throw new CustomerError("INVOICE_DETAILS_LOCKED");
   return checked.result;
 }
 

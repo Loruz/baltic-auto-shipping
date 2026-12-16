@@ -1,7 +1,15 @@
 /**
- * BidManager integration (plan §4.4, C1, C4, C5): customers bid live themselves in BidManager.
- * The `BiddingProvider` interface, the BidManager and fake adapters, the job that pushes each
- * customer's wanted state (on/off, limits) and the polling of bids and invoices arrive with M6–M7.
+ * BidManager integration (plan §4.4, §4.5; C1, C4, C5, C9): customers bid live in BidManager on
+ * the broker's shared US Copart and IAAI accounts. This package creates their BidManager customer,
+ * keeps its switch and limits in step with the deposit, and reads bids and won cars back.
  */
-export const BIDDING_PROVIDERS = ["bidmanager", "fake"] as const;
-export type BiddingProviderName = (typeof BIDDING_PROVIDERS)[number];
+export * from "./access.ts";
+export * from "./accounts.ts";
+export * from "./factory.ts";
+export * from "./fake.ts";
+export * from "./http.ts";
+export * from "./links.ts";
+export * from "./poll.ts";
+export * from "./push.ts";
+export * from "./types.ts";
+export * from "./wanted.ts";

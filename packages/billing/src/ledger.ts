@@ -3,6 +3,7 @@
  * same transaction; the total is a cache of the entries.
  */
 import type { Db, Tx } from "@bas/db";
+import { requestBiddingSync } from "@bas/db/bidding-sync";
 import { limitAccounts, limitEntries, type actorType, type limitEntryKind } from "@bas/db/schema";
 import { eq, sql } from "drizzle-orm";
 
@@ -59,6 +60,8 @@ export async function postEntry(tx: Tx, entry: LedgerEntry): Promise<number> {
       updatedAt: sql`now()`,
     })
     .where(eq(limitAccounts.userId, entry.userId));
+  // The BidManager limits follow the ledger (C4).
+  await requestBiddingSync(tx, entry.userId);
   return amount;
 }
 

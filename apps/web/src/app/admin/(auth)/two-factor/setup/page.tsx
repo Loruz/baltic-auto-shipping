@@ -8,9 +8,5 @@ export default async function TwoFactorSetupPage() {
   if (access === "sign-in") redirect("/admin/sign-in");
   if (access === "forbidden") notFound();
   if (access === "allow") redirect("/admin"); // already set up
-  return (
-    <main className="px-4 py-16">
-      <TwoFactorSetup />
-    </main>
-  );
+  return <TwoFactorSetup />;
 }

@@ -34,7 +34,49 @@
     "emailVerified": "El. paštas patvirtintas",
     "emailNotVerified": "El. paštas nepatvirtintas",
     "resendVerification": "Siųsti patvirtinimo laišką dar kartą",
-    "verificationSent": "Patvirtinimo laiškas išsiųstas."
+    "verificationSent": "Patvirtinimo laiškas išsiųstas.",
+    "otherLanguage": "English",
+    "newHere": "Esate čia pirmą kartą?",
+    "createAccountLink": "Susikurkite paskyrą",
+    "orWithEmail": "arba el. paštu",
+    "or": "arba",
+    "signUpWithGoogle": "Registruotis su Google",
+    "staffNote": "Darbuotojų paskyroms dar reikia kodo iš autentifikavimo programėlės.",
+    "panelSignInTitle": "Automobiliai iš Copart ir IAAI su kaina iki jūsų durų",
+    "panelSignInText": "Sužinokite, kiek automobilis iš tikrųjų kainuos eurais, ir statykite gyvai aukcione BidManager programėlėje.",
+    "promises": [
+      {
+        "title": "Grąžinamas depozitas",
+        "text": "10 % jūsų statymų limito. 10 000 $ limitui reikia 1 000 $ depozito, mokamo eurais."
+      },
+      {
+        "title": "Galutinė kaina prie kiekvieno loto",
+        "text": "Aukciono mokesčiai, tempimas, gabenimas, PVM ir mūsų mokestis – eurais."
+      },
+      {
+        "title": "Statote gyvai",
+        "text": "BidManager programėlėje, mūsų JAV Copart ir IAAI paskyrose, todėl savų jums nereikia."
+      }
+    ],
+    "panelSignUpTitle": "Trys žingsniai iki pirmo statymo",
+    "panelSignUpText": "Naršyti ir skaičiuoti kainą galima nemokamai. Kad galėtumėte statyti, reikia paskyros, tapatybės patikros ir depozito.",
+    "steps": [
+      {
+        "title": "Susikurkite paskyrą",
+        "text": "El. paštas ir slaptažodis arba Google. Apie minutę."
+      },
+      {
+        "title": "Patvirtinkite tapatybę",
+        "text": "Asmens dokumento nuotrauka ir asmenukė. Apie 3 minutes."
+      },
+      {
+        "title": "Sumokėkite grąžinamą depozitą",
+        "text": "Įveskite sąskaitos duomenis ir sumokėkite 10 % limito kortele arba pavedimu. BidManager paskyra bus paruošta po minutės."
+      }
+    ],
+    "partnerAlt": "Oficialus IAA „Market Alliance“ partneris Lietuvoje: Baltic Auto Shipping, Inc.",
+    "panelStaffTitle": "Darbuotojų konsolė",
+    "panelStaffText": "Klientai, depozitai, laimėti automobiliai ir BidManager paskyros. Prisijunkite slaptažodžiu ir kodu iš autentifikavimo programėlės."
   },
   "validation": {
     "required": "Užpildykite šį lauką.",
@@ -147,7 +189,69 @@
     "supportRefundNote": "Grąžinama į kortelę ar sąskaitą, iš kurios mokėjote, eurais: atgaunate tiek eurų, kiek sumokėjote.",
     "invoiceTitle": "Sąskaitos duomenys",
     "invoiceMissing": "Dar neįvesti.",
-    "invoiceEdit": "Keisti sąskaitos duomenis"
+    "invoiceEdit": "Keisti sąskaitos duomenis",
+    "availableTitle": "Turimas statymų limitas",
+    "wonWaiting": "Laimėti automobiliai, laukiantys atsiskaitymo",
+    "pendingRefunds": "Vykdomas grąžinimas",
+    "availableInBm": "Turima BidManager",
+    "bmTitle": "Jūsų BidManager paskyra",
+    "bmReady": "Paruošta",
+    "bmSettingUp": "Ruošiama",
+    "bmOff": "Išjungta",
+    "bmNone": "Dar nesukurta",
+    "bmText": "Statote gyvai BidManager programėlėje, mūsų JAV Copart ir IAAI paskyrose.",
+    "bmOpen": "Atidaryti BidManager",
+    "bmShowCode": "Rodyti kodą",
+    "bmHideCode": "Slėpti kodą",
+    "bmCodeNote": "Mygtukas jus prijungia arba atidaro programėlės atsisiuntimo puslapį. Kodas veikia kaip slaptažodis: jei reikia, įveskite jį programėlėje ranka ir niekam nerodykite. El. paštu jo niekada nesiunčiame.",
+    "bmSettingUpText": "Ruošiame jūsų BidManager paskyrą. Paprastai tai užtrunka minutę.",
+    "bmOffText": "Jūsų BidManager paskyra išjungta. Kreipkitės į pagalbos tarnybą.",
+    "bmNoneText": "BidManager paskyrą gausite, kai bus sumokėtas pirmas depozitas.",
+    "dueNotice": "Aukciono sąskaitą už laimėtą {title} reikia apmokėti iki {date}. Sumokėkite brokeriui {amount} pagal el. paštu atsiųstą sąskaitą.",
+    "bidsTitle": "Mano statymai ir automobiliai",
+    "bidsUpdated": "Iš BidManager, atnaujinama maždaug kas 5 minutes.",
+    "tabAll": "Visi",
+    "tabBids": "Statymai",
+    "tabCars": "Laimėti automobiliai",
+    "colCar": "Automobilis",
+    "colAuction": "Aukcionas",
+    "colHighestBid": "Jūsų didžiausias statymas",
+    "colNext": "Toliau",
+    "noBids": "Statymų dar nėra. Atidarykite lotą ir spauskite „Statyti BidManager“.",
+    "lotNumber": "Lotas {number}",
+    "bidStatus": {
+      "active": "Aktyvus",
+      "pending": "Laukiama rezultato",
+      "not_won": "Nelaimėta"
+    },
+    "carStatus": {
+      "waiting": "Laimėta",
+      "overdue": "Vėluoja apmokėti",
+      "settled": "Atsiskaityta",
+      "closed": "Uždaryta"
+    },
+    "nextActive": "Aukcionas dar vyks. Sekite jį BidManager.",
+    "nextPending": "Aukcionas baigėsi. Rezultatas netrukus bus matomas čia.",
+    "nextNotWon": "Šį automobilį laimėjo kitas pirkėjas.",
+    "nextWaiting": "Aukciono sąskaita {amount}, apmokėti iki {date}. Laukia atsiskaitymo.",
+    "nextPaid": "Aukciono sąskaita apmokėta. Laukia atsiskaitymo.",
+    "nextOverdue": "Aukciono sąskaitą reikėjo apmokėti iki {date}. Nedelsdami susisiekite.",
+    "nextSettled": "Viskas sumokėta. Atsiskaityta {date}.",
+    "nextClosed": "Uždaryta.",
+    "limitFromDeposits": "Limitas pagal jūsų depozitus",
+    "accessTitle": "Kiti aukcionai",
+    "accessText": "Statote mūsų JAV Copart ir IAAI paskyrose. Jei norite kito aukciono ar draudimo aukciono paskyros, atsiųskite prašymą. Pagalbos tarnyba susisieks dėl sąlygų, kurios gali būti mokamos.",
+    "accessAuction": "Kuris aukcionas",
+    "accessAuctionPlaceholder": "pvz., Copart Kanada, Manheim",
+    "accessNote": "Pastaba (nebūtina)",
+    "accessSend": "Siųsti prašymą",
+    "accessSent": "Prašymas išsiųstas. Pagalbos tarnyba su jumis susisieks.",
+    "accessStatus": {
+      "new": "Išsiųsta",
+      "in_progress": "Svarstoma",
+      "granted": "Suteikta",
+      "declined": "Atmesta"
+    }
   },
   "access": {
     "title": "Gaukite statymų prieigą",
@@ -219,7 +323,7 @@
     "searchPlaceholder": "Ieškokite pagal VIN, loto numerį, markę ar modelį",
     "searchButton": "Ieškoti",
     "partnerAlt": "Oficialus IAA „Market Alliance“ partneris Lietuvoje: Baltic Auto Shipping, Inc.",
-    "limit": "Limitas {amount}",
+    "limit": "Turimas limitas {amount}",
     "createAccount": "Sukurti paskyrą",
     "signIn": "Prisijungti",
     "otherLanguage": "English",
@@ -290,11 +394,11 @@
     "currentBid": "Dabartinis statymas",
     "noBids": "Statymų dar nėra",
     "soldFor": "Parduota už",
-    "closesIn": "Baigiasi po {time}",
+    "auctionIn": "Aukcionas po {time}",
     "sale": "Aukcionas {date}",
     "soldOn": "Parduota {date}",
     "dateTba": "Data dar nepaskelbta",
-    "biddingClosed": "Statymai baigti",
+    "auctionStarted": "Aukcionas vyksta",
     "runDrive": "Užsiveda ir važiuoja",
     "photoOf": "{title}, nuotrauka {n} iš {count}",
     "noPhoto": "Nuotrauka neprieinama",
@@ -350,18 +454,14 @@
     "agoMinutes": "prieš {m} min.",
     "agoHours": "prieš {h} val.",
     "agoJustNow": "ką tik",
-    "closesAt": "Statymai baigiasi {date}",
-    "closedAt": "Statymai baigėsi {date}",
     "noDate": "Aukcionas dar nepaskelbė pardavimo datos. Statyti galėsite, kai ji bus paskelbta.",
     "saleAt": "{date}, Vilniaus laiku",
     "liveAuction": "Gyvas aukcionas",
-    "bidTitle": "Jūsų maks. statymas",
-    "bidSoon": "Statymai BidManager įsijungs kito platformos atnaujinimo metu.",
     "signInToBid": "Prisijunkite ir statykite",
     "buyPlan": "Norėdami statyti už šį automobilį, gaukite statymų limitą. Sumokate grąžinamą 10% limito depozitą.",
     "choosePlan": "Gauti statymų limitą",
     "available": "Jūsų limitas",
-    "bidNote": "Statote gyvai BidManager programėlėje. Atviri statymai kartu negali viršyti jūsų limito.",
+    "bidNote": "Atidaro šį lotą BidManager programėlėje, kur statote gyvai aukciono metu. Atviri statymai kartu negali viršyti turimo limito. Statymai paskyroje matomi maždaug po 5 minučių.",
     "soldBadge": "Parduota",
     "notFoundTitle": "Lotas nerastas",
     "onApproval": "Laukia pardavėjo patvirtinimo",
@@ -370,7 +470,17 @@
     "zoomIn": "Didinti 1:1",
     "zoomOut": "Rodyti visą",
     "closePhotos": "Uždaryti nuotraukas",
-    "photosDialog": "{title} nuotraukos"
+    "photosDialog": "{title} nuotraukos",
+    "auctionAt": "Gyvas aukcionas {date}",
+    "auctionStarted": "Aukcionas vyksta",
+    "auctionIn": "po {time}",
+    "bidInBidManager": "Statyti BidManager",
+    "settingUp": "Ruošiame jūsų statymų paskyrą. Paprastai tai užtrunka minutę. Kai ji bus paruošta, atsiųsime laišką.",
+    "accountOff": "Jūsų statymų paskyra išjungta. Kreipkitės į pagalbos tarnybą.",
+    "largestBid": "Didžiausias statymas už vieną automobilį",
+    "carsAtOnce": "Automobilių vienu metu",
+    "noCap": "Neribojama",
+    "buyPlanExample": "Pavyzdžiui, {limit} limitui reikia {deposit} depozito, apie {eur}."
   },
   "cost": {
     "metaTitle": "Galutinės kainos skaičiuoklė",

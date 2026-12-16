@@ -54,7 +54,7 @@ The decisions come from a design review with the developer on 2026-12-11. Versio
 - **Deposit:** 10% of the limit (`deposit.percent`). A customer picks a preset plan ($5,000, $10,000, $25,000) or types a custom limit from $2,000 to $100,000 in $500 steps. They can top up at any time.
 - **Price in EUR:** the deposit in USD × the European Central Bank USD→EUR rate × (1 + the broker's margin, default 2%). The rate is fixed on each deposit when the customer starts paying.
 - **Available limit:** the limit minus the bid amounts of won cars that are not yet settled. This is what BidManager gets.
-- **BidManager limits:** the largest single bid and the total of active bids both equal the available limit. The number of active lots comes from the plan (§4.3). Canadian auctions are always set to zero.
+- **BidManager limits:** the largest single bid and the total of active bids both equal the available limit. The number of active lots comes from the plan (§4.3). Canadian accounts are never assigned. A customer with less than $1 available is switched off rather than given a limit of 0.
 - **Deposit lock:** the deposit can be refunded only when every won car is settled and the customer has no active bids.
 
 ```
@@ -93,7 +93,7 @@ v3 replaces decisions B1, B2, B4, B5, B8, B11, B12, B13 and B14 of v2.5 with C1�
 | C9 | **The BidManager login code is shown only inside the customer's account**, as an "Open BidManager" deep link and as plain text. Emails link to our site, never to the code. Each lot page has a deep link that opens that lot in BidManager. | **Emailing the code:** it works like a password. |
 | C10 | **Access to other auctions is a support request.** A form asks which auction and why. The broker agrees terms and any fee with the customer outside the platform. Staff then assign the auction account in `/admin` through the BidManager API. | **Self-service access:** the broker decides case by case, and the fee varies. |
 | C11 | **Deposits by card or EUR bank transfer through Stripe.** Staff can also record a payment received outside Stripe. | **Card only:** card payments can be disputed for about 120 days, and a EUR bank transfer costs at most €5 and can't be disputed. |
-| C12 | **US auctions only.** No Canadian accounts are assigned, and Canadian limits are set to zero. | **Canada at launch:** Copart Canada sells in CAD, and BidManager hasn't confirmed the currency of its limits. |
+| C12 | **US auctions only.** No Canadian accounts are assigned. | **Canada at launch:** Copart Canada sells in CAD, and BidManager hasn't confirmed the currency of its limits. |
 | C13 | **The ID check (Ondato) must pass before a deposit**, then invoice details, then the bidding terms. | **Email only:** too weak when a customer gets live bidding on the broker's auction accounts. **Veriff:** also suitable. Ondato is chosen provisionally because it is Lithuanian (D6). |
 | B3 | apibara supplies Copart and IAAI lot data, and sold results are kept as an archive. (Unchanged.) | See v2.5. |
 | B6 | One TypeScript modular monolith: a Next.js app, one worker process, Postgres and Redis. (Unchanged.) | See v2.5. |
@@ -293,8 +293,9 @@ interface BiddingProvider {
 `BIDDING_PROVIDER=bidmanager` uses the real API with `Authorization: Bearer <BIDMANAGER_API_KEY>`. `BIDDING_PROVIDER=fake` is the local stand-in (§6).
 
 **Wanted state.** Each customer with a paid deposit has one `bidmanager_customers` row. It holds what BidManager *should* have, and what it last confirmed:
-- `wanted_active`, `wanted_limits` (JSON), `wanted_version`: written by our code in the same transaction as the change that causes it. `wanted_active` is true when the customer isn't suspended and the limit before won cars (`granted` − pending refund reservations) is above zero. So a full refund switches BidManager off, and a later deposit switches it on again.
-- `pushed_version`, `pushed_at`, `last_error`: written by the push job only after BidManager confirms.
+- `wanted_version`: bumped by our code (`requestBiddingSync`) in the same transaction as the change that causes it. The wanted state itself is not stored: the push job computes it from the database when it runs, so it always sends the latest state.
+- The customer is switched on when they aren't suspended and their available limit is at least $1. BidManager never gets a limit of 0: a customer with nothing to bid with is switched off instead. So a full refund, or won cars that take the whole limit, switch BidManager off, and a deposit or a settled car switches it on again.
+- `pushed_version`, `pushed_at`, `pushed_active`, `pushed_limits`, `last_error`: written by the push job only after BidManager confirms.
 - `external_id`, `code`: BidManager's customer ID and login code.
 
 These changes bump `wanted_version`: a limit entry, a refund reservation created, completed or cancelled, a won car found or settled or closed, a suspend or unsuspend, an override, or a plan count change.
@@ -303,7 +304,7 @@ These changes bump `wanted_version`: a limit entry, a refund reservation created
 - `perLotAmountLimit` = available limit (0 if negative).
 - `activeLotsAmountLimit` = available limit (0 if negative).
 - `activeLotsCountLimit` = the count limit from §4.3 (omitted when there is no cap).
-- Canada: the `CA` region limits are set to 0 for each provider (C12). The exact field path is checked in the M6 trial.
+- Canada (C12): no Canadian account is ever assigned, so the customer cannot bid there. An empty `bidmanager.account_ids` setting means "every US account the API key sees"; a list limits it to those accounts, and Canadian ones are still left out.
 - **`limits.subtract_unsettled_wins` (default true):** while true, our available limit subtracts unsettled won cars. It is turned off only if BidManager confirms that its own "active lots" includes won but unpaid cars.
 
 **The `bidmanager.push` job** (critical queue, every 30 seconds and on demand) takes rows where `pushed_version < wanted_version`, one customer at a time:
@@ -573,7 +574,7 @@ With these, the full cycle (sign up → ID check → invoice details → terms �
 | M2 | **Deposit price:** rounding half up, margin applied, custom amount outside min/max/step rejected, per-customer overrides used, rate fixed on the deposit. **Stripe:** replayed event → one row; `async_payment_succeeded` before `completed` → one grant; `unpaid` checkout → no grant; refund from /admin + `refund.created` → one row; dispute events → no change. **Revoke ratio** from the deposit. Manual payment twice with one key → one deposit. **Onboarding:** deposit refused until every §4.2 step is done; VIES invalid → not saved. |
 | M3 | Sync: empty feed → no lots removed. Relist → new `lot_sales` row. Null VIN → separate vehicle. |
 | M5 | Pricing: at least **5 real broker invoices covering both auctions** reproduced to within €1 per line. Fee-band boundaries. Reverse calculator round-trips. |
-| M6 | **Push:** a crash between `createCustomer` and saving the ID → the retry finds the customer by email, no duplicate. Two changes before one push → one push of the latest version. A failed push keeps the row behind and alerts after 15 min. Wanted limits: per-lot = total = available, count from the plan rule, Canada zero, negative → zero. Suspend → `active = false`. **Fake BidManager:** a bid above the limit is refused. |
+| M6 | **Push:** a crash between `createCustomer` and saving the ID → the retry finds the customer by email, no duplicate. Two changes before one push → one push of the latest version. A failed push keeps the row behind and alerts after 15 min. Wanted limits: per-lot = total = available, count from the plan rule, only US accounts assigned, under $1 available → switched off. Suspend → `active = false`. **Fake BidManager:** a bid above the limit is refused. |
 | M7 | **Results:** an invoice for our customer → one won car, one message each, limit lowered; the same poll replayed → nothing new. An invoice for another BidManager customer → ignored. Cancelled invoice → car cancelled, limit restored. Settled → limit restored. Overdue → one alert. A bid on a catalogue lot links to it; a bid on another auction shows without a link. Bid status rules (active, won, not won). |
 | M8 | **Refunds:** blocked with an unsettled car or an Active bid; the reservation lowers BidManager before Stripe is called; Stripe is not called until the push is confirmed; a lost Stripe response retried with the same key → one refund. Dashboard refund → revoke + alert. Access request → broker message; grant → account assigned. Playwright: the account pages and "My bids and cars". |
 | M9 | Playwright, with the fakes: the full demo cycle above. Then the BidManager trial (§8, Phase 0) with one real test customer. |

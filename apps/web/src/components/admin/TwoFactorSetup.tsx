@@ -10,9 +10,9 @@ import { AuthCard } from "@/components/auth/AuthCard";
 import { passwordSchema, totpSchema } from "@/components/auth/schemas";
 import { TextField } from "@/components/forms/TextField";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
 import { authClient } from "@/lib/auth-client";
+import { SubmitButton } from "@/components/auth/SubmitButton";
 
 type Enrolment = { totpURI: string; backupCodes: string[] };
 const v = messages.en.validation;
@@ -60,9 +60,7 @@ function Start({ onEnrolled }: { onEnrolled: (e: Enrolment) => void }) {
               type="password"
               autoComplete="current-password"
             />
-            <Button type="submit" className="w-full" disabled={form.formState.isSubmitting}>
-              Continue
-            </Button>
+            <SubmitButton pending={form.formState.isSubmitting}>Continue</SubmitButton>
           </FieldGroup>
         </form>
       </div>
@@ -122,9 +120,9 @@ function Confirm({ enrolment }: { enrolment: Enrolment }) {
               autoComplete="one-time-code"
               className="text-data"
             />
-            <Button type="submit" className="w-full" disabled={form.formState.isSubmitting}>
+            <SubmitButton pending={form.formState.isSubmitting}>
               Turn on two-factor sign-in
-            </Button>
+            </SubmitButton>
           </FieldGroup>
         </form>
       </div>

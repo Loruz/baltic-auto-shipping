@@ -12,6 +12,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
 import { authClient } from "@/lib/auth-client";
+import { SubmitButton } from "@/components/auth/SubmitButton";
 
 type Values = { code: string };
 
@@ -61,9 +62,7 @@ export function TwoFactorVerifyForm() {
               className="text-data"
               autoFocus
             />
-            <Button type="submit" className="w-full" disabled={form.formState.isSubmitting}>
-              Verify
-            </Button>
+            <SubmitButton pending={form.formState.isSubmitting}>Verify</SubmitButton>
           </FieldGroup>
         </form>
         <Button type="button" variant="link" className="h-auto px-0" onClick={toggle}>

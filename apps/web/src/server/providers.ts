@@ -2,10 +2,18 @@ import "server-only";
 import {
   FakePaymentProvider,
   processStripeEvents,
+  sendConfirmedRefunds,
   storeStripeEvent,
   type PaymentProvider,
 } from "@bas/billing";
+import {
+  createBiddingProvider,
+  freshCommitments,
+  pushBiddingAccounts,
+  type BiddingProvider,
+} from "@bas/bidmanager";
 import { FakeVatChecker, ViesVatChecker, type VatChecker } from "@bas/customers";
+import { readSettings } from "@bas/db/settings";
 import { FakeKycProvider, type KycProvider } from "@bas/kyc";
 import { createHmac } from "node:crypto";
 import { getDb } from "./db";
@@ -16,6 +24,7 @@ const store = globalThis as unknown as {
   basPayments?: PaymentProvider;
   basKyc?: KycProvider;
   basVat?: VatChecker;
+  basBidding?: BiddingProvider;
 };
 
 /** Keeps only the path and query of a same-site URL, so fake pages never redirect off-site. */
@@ -56,6 +65,63 @@ export async function processPaymentEventsNow(): Promise<void> {
   } catch (error) {
     console.error("processing payment events failed; the worker retries", error);
   }
+  // A paid deposit changes the customer's BidManager limits: send them now, not in 30 s.
+  await pushBiddingNow();
+}
+
+/** BIDDING_PROVIDER (plan §4.4): the BidManager API, or the fake kept in our own tables. */
+export function getBiddingProvider(): BiddingProvider {
+  const env = getEnv();
+  store.basBidding ??= createBiddingProvider(env.BIDDING_PROVIDER, getDb().db, {
+    apiKey: env.BIDMANAGER_API_KEY,
+    baseUrl: env.BIDMANAGER_BASE_URL,
+  });
+  return store.basBidding;
+}
+
+/** Pushes changed customers to BidManager now; failures stay on the row for the worker to retry. */
+export async function pushBiddingNow(): Promise<void> {
+  try {
+    await pushBiddingAccounts(getDb().db, getBiddingProvider(), { limit: 10 });
+  } catch (error) {
+    console.error("pushing to BidManager failed; the worker retries", error);
+  }
+}
+
+/**
+ * After staff reserve or the push confirms: sends refunds BidManager already confirmed, then
+ * applies their events. Failures stay on the reservation for the worker's `refunds.send`.
+ */
+export async function sendRefundsNow(): Promise<void> {
+  try {
+    const { db } = getDb();
+    await sendConfirmedRefunds(db, getPaymentProvider(), {
+      commitmentsFor: (userIds) => freshCommitments(db, getBiddingProvider(), userIds),
+    });
+  } catch (error) {
+    console.error("sending refunds failed; the worker retries", error);
+  }
+  await processPaymentEventsNow();
+}
+
+export const fakeBiddingEnabled = () => getEnv().BIDDING_PROVIDER === "fake";
+
+/** The deep-link templates (plan §4.4): BidManager's, or the local fake app's pages. */
+export async function biddingLinkTemplates(): Promise<{ signIn: string; lot: string }> {
+  if (fakeBiddingEnabled()) {
+    return {
+      signIn: "/fake/bidmanager/login/{code}",
+      lot: "/fake/bidmanager/lot/{provider}/USA/{lotNumber}",
+    };
+  }
+  const settings = await readSettings(getDb().db, [
+    "bidmanager.deeplink_signin_template",
+    "bidmanager.deeplink_lot_template",
+  ]);
+  return {
+    signIn: settings["bidmanager.deeplink_signin_template"],
+    lot: settings["bidmanager.deeplink_lot_template"],
+  };
 }
 
 /** The fake ID check signs its result with a key derived from the auth secret. */

@@ -12,6 +12,7 @@ import {
   deposits,
   plans,
   user,
+  wonCars,
 } from "@bas/db/schema";
 import { readSettings } from "@bas/db/settings";
 import { queueBrokerMessage, queueCustomerMessage } from "@bas/notifications";
@@ -239,7 +240,10 @@ export async function applyPaymentEvent(tx: Tx, event: PaymentEvent): Promise<vo
   }
 }
 
-async function lockDeposit(tx: Tx, where: ReturnType<typeof eq>): Promise<Deposit | undefined> {
+export async function lockDeposit(
+  tx: Tx,
+  where: ReturnType<typeof eq>,
+): Promise<Deposit | undefined> {
   const [row] = await tx.select().from(deposits).where(where).for("update");
   return row;
 }
@@ -423,7 +427,7 @@ export async function remainingEurCents(tx: Db | Tx, depositId: number): Promise
 }
 
 /** Closes a paid deposit with nothing left. */
-async function refreshDepositStatus(tx: Tx, deposit: Deposit) {
+export async function refreshDepositStatus(tx: Tx, deposit: Deposit) {
   // Serialise with the customer's other money movements even when no ledger entry was needed.
   await lockLimitAccount(tx, deposit.userId);
   const closed = (await remainingEurCents(tx, deposit.id)) <= 0;
@@ -439,18 +443,27 @@ async function refreshDepositStatus(tx: Tx, deposit: Deposit) {
 
 /* ───────────────────────────── Staff actions ───────────────────────────── */
 
-async function checkDeduction(tx: Tx, depositId: number, amountEurCents: number | undefined) {
+/** A refund reservation that still holds money: neither completed nor cancelled. */
+export const pendingReservation = and(
+  isNull(depositRefundRequests.completedAt),
+  isNull(depositRefundRequests.cancelledAt),
+)!;
+
+/**
+ * Locks the deposit and checks the amount against what is left, minus pending refund
+ * reservations. Returns the deposit and the amount (default: everything left).
+ */
+export async function checkDeduction(
+  tx: Tx,
+  depositId: number,
+  amountEurCents: number | undefined,
+) {
   const deposit = await lockDeposit(tx, eq(deposits.id, depositId));
   if (!deposit) throw new BillingError("DEPOSIT_NOT_FOUND");
   const [reserved] = await tx
     .select({ amount: sql<string>`coalesce(sum(${depositRefundRequests.amountEurCents}), 0)` })
     .from(depositRefundRequests)
-    .where(
-      and(
-        eq(depositRefundRequests.depositId, depositId),
-        isNull(depositRefundRequests.completedAt),
-      ),
-    );
+    .where(and(eq(depositRefundRequests.depositId, depositId), pendingReservation));
   const remaining =
     deposit.status === "succeeded"
       ? (await remainingEurCents(tx, depositId)) - Number(reserved?.amount ?? 0)
@@ -472,83 +485,24 @@ export interface StaffDepositAction {
 }
 
 /**
- * Refunds a Stripe deposit from /admin. The amount is reserved under the deposit lock before the
- * provider is called. An uncertain provider failure keeps the reservation: retry the same key,
- * never release money that may have refunded. Both the response and the webhook reconcile the
- * reservation and record the refund atomically.
- *
- * The won-car check and the wait for BidManager to confirm (plan §4.6) join this flow with the
- * BidManager integration.
- */
-export async function refundDeposit(
-  db: Db,
-  provider: PaymentProvider,
-  input: StaffDepositAction,
-): Promise<void> {
-  const prepared = await db.transaction(async (tx) => {
-    const deposit = await lockDeposit(tx, eq(deposits.id, input.depositId));
-    if (!deposit) throw new BillingError("DEPOSIT_NOT_FOUND");
-    const [existing] = await tx
-      .select()
-      .from(depositRefundRequests)
-      .where(eq(depositRefundRequests.idempotencyKey, input.idempotencyKey));
-    if (existing) {
-      if (
-        existing.depositId !== input.depositId ||
-        (input.amountEurCents !== undefined && input.amountEurCents !== existing.amountEurCents)
-      ) {
-        throw new Error("Refund idempotency key was already used for a different request");
-      }
-      if (existing.completedAt) return null;
-      return { deposit, amount: existing.amountEurCents, adminUserId: existing.createdBy };
-    }
-    const checked = await checkDeduction(tx, input.depositId, input.amountEurCents);
-    if (!deposit.stripePaymentIntentId) throw new Error(`Deposit ${deposit.id} has no payment`);
-    await tx.insert(depositRefundRequests).values({
-      idempotencyKey: input.idempotencyKey,
-      depositId: input.depositId,
-      amountEurCents: checked.amount,
-      createdBy: input.adminUserId,
-    });
-    return { ...checked, adminUserId: input.adminUserId };
-  });
-  if (!prepared) return;
-  const { deposit, amount, adminUserId } = prepared;
-  if (!deposit.stripePaymentIntentId) throw new Error(`Deposit ${deposit.id} has no payment`);
-
-  const { refundObjectId } = await provider.refund(
-    deposit.stripePaymentIntentId,
-    amount,
-    input.idempotencyKey,
-  );
-  await db.transaction(async (tx) => {
-    const isNew = await recordRefund(tx, {
-      refundObjectId,
-      paymentObjectId: deposit.stripePaymentIntentId!,
-      amountEurCents: amount,
-      origin: "platform",
-      createdBy: adminUserId,
-      refundRequestKey: input.idempotencyKey,
-    });
-    if (isNew) {
-      await audit(tx, adminUserId, "deposit.refund", deposit.id, {
-        amountEurCents: amount,
-        refundObjectId,
-      });
-    }
-  });
-}
-
-/**
  * Forfeit (kept to cover an auction penalty) or apply to a car price, from /admin. No provider
  * call: the money stays with the broker.
  */
 export async function deductDeposit(
   db: Db,
-  input: StaffDepositAction & { kind: "forfeit" | "apply_to_purchase"; reason: string },
+  input: StaffDepositAction & {
+    kind: "forfeit" | "apply_to_purchase";
+    reason: string;
+    /** Forfeit only: the won car the customer walked away from; it is closed (plan §4.5). */
+    wonCarId?: number;
+  },
 ): Promise<void> {
   await db.transaction(async (tx) => {
     const { deposit, amount } = await checkDeduction(tx, input.depositId, input.amountEurCents);
+    if (input.wonCarId !== undefined) {
+      if (input.kind !== "forfeit") throw new Error("Only a forfeit closes a won car");
+      await closeWonCarByForfeit(tx, deposit.userId, input.wonCarId, input.reason);
+    }
     const [row] = await tx
       .insert(depositTransactions)
       .values({
@@ -580,6 +534,23 @@ export async function deductDeposit(
       reason: input.reason,
     });
   });
+}
+
+/** The car stops holding the limit; the revoke that follows also asks BidManager to sync. */
+async function closeWonCarByForfeit(tx: Tx, userId: string, wonCarId: number, reason: string) {
+  const [car] = await tx
+    .update(wonCars)
+    .set({
+      status: "closed_forfeit",
+      closedAt: sql`now()`,
+      closeReason: reason,
+      updatedAt: sql`now()`,
+    })
+    .where(
+      and(eq(wonCars.id, wonCarId), eq(wonCars.userId, userId), eq(wonCars.status, "unsettled")),
+    )
+    .returning({ id: wonCars.id });
+  if (!car) throw new BillingError("WON_CAR_NOT_OPEN");
 }
 
 export interface ManualPaymentInput {
@@ -653,7 +624,8 @@ export async function recordManualPayment(db: Db, input: ManualPaymentInput): Pr
   });
 }
 
-async function audit(
+/** One staff action on a deposit in the audit log. */
+export async function audit(
   tx: Tx,
   actorUserId: string,
   action: string,

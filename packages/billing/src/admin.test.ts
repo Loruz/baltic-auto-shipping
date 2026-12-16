@@ -17,7 +17,7 @@ import {
   fakeStripeEvents as fake,
   processStripeEvents,
   recordManualPayment,
-  refundDeposit,
+  reserveRefund,
   savePreset,
   startCheckout,
   storeStripeEvent,
@@ -173,21 +173,14 @@ describe.skipIf(!baseUrl)("admin billing against Postgres", () => {
       adminUserId: adminId,
       idempotencyKey: randomUUID(),
     });
-    // A refund whose provider call fails keeps its reservation; that money is held back.
-    const failing = new FakePaymentProvider({
-      checkoutUrl: () => "",
-      emit: async () => {
-        throw new Error("network down");
-      },
+    // A refund reservation holds its money while BidManager has not confirmed the lower limit.
+    await reserveRefund(db, {
+      depositId,
+      amountEurCents: 20_000,
+      adminUserId: adminId,
+      idempotencyKey: randomUUID(),
+      commitments: { unsettledWonCars: 0, activeBidsUsdCents: 0 },
     });
-    await expect(
-      refundDeposit(db, failing, {
-        depositId,
-        amountEurCents: 20_000,
-        adminUserId: adminId,
-        idempotencyKey: randomUUID(),
-      }),
-    ).rejects.toThrow("network down");
 
     const detail = await adminDepositDetail(db, depositId);
     expect(detail).toMatchObject({
@@ -197,7 +190,7 @@ describe.skipIf(!baseUrl)("admin billing against Postgres", () => {
       ecbRate: "0.950000",
       fxMarginPercent: "2.00",
       appliedRate: "0.969000",
-      pendingRefunds: [{ amountEurCents: 20_000 }],
+      pendingRefunds: [{ amountEurCents: 20_000, stage: "waiting_for_bidmanager", sentAt: null }],
     });
     expect(detail?.transactions.map((t) => [t.kind, t.amountEurCents, t.reason])).toEqual([
       ["payment", 96_900, null],
