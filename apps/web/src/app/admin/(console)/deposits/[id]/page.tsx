@@ -1,5 +1,10 @@
-import { adminDepositDetail, type AdminDepositDetail, type OpenCommitments } from "@bas/billing";
-import { adminWonCars, openCommitments } from "@bas/bidmanager";
+import {
+  adminDepositDetail,
+  refundHold,
+  type AdminDepositDetail,
+  type OpenCommitments,
+} from "@bas/billing";
+import { adminWonCars, freshCommitments, openCommitments } from "@bas/bidmanager";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { randomUUID } from "node:crypto";
@@ -19,6 +24,7 @@ import {
   refundDepositAction,
 } from "@/server/admin-actions";
 import { getDb } from "@/server/db";
+import { getBiddingProvider } from "@/server/providers";
 import { requireAdmin } from "@/server/session";
 
 type Transaction = AdminDepositDetail["transactions"][number];
@@ -47,6 +53,7 @@ export default async function DepositPage({
     openCommitments(db, deposit.userId),
     adminWonCars(db, { open: true, userId: deposit.userId }),
   ]);
+  const hold = await refundHoldNow(db, deposit);
 
   const canAct = deposit.status === "succeeded" && deposit.remainingEurCents > 0;
 
@@ -111,6 +118,7 @@ export default async function DepositPage({
                 key={request.idempotencyKey}
                 depositId={deposit.id}
                 request={request}
+                hold={hold}
               />
             ))}
             {!canAct ? (
@@ -267,6 +275,38 @@ function RefundBlockers({ commitments }: { commitments: OpenCommitments }) {
   );
 }
 
+type Hold = Awaited<ReturnType<typeof refundHold>> | "BIDMANAGER_UNREACHABLE";
+
+/**
+ * Once BidManager confirmed a reservation and before money goes out, the same check the worker
+ * makes: the customer's bids read fresh from BidManager, then `refundHold` (plan §4.6).
+ */
+async function refundHoldNow(
+  db: ReturnType<typeof getDb>["db"],
+  deposit: AdminDepositDetail,
+): Promise<Hold> {
+  const waiting = deposit.pendingRefunds.some(
+    (r) => !r.sentAt && r.stage !== "waiting_for_bidmanager",
+  );
+  if (!waiting) return null;
+  try {
+    const fresh = await freshCommitments(db, getBiddingProvider(), deposit.userId);
+    return await refundHold(db, deposit.userId, fresh);
+  } catch (error) {
+    console.error("reading bids from BidManager failed", error);
+    return "BIDMANAGER_UNREACHABLE";
+  }
+}
+
+const HOLD: Record<NonNullable<Hold>, string> = {
+  REFUND_BLOCKED_WON_CARS:
+    "Held: the customer won a car that is not settled yet. Don't send the money: settle the car, or cancel the refund.",
+  REFUND_BLOCKED_ACTIVE_BIDS:
+    "Held: the customer's active bids need more limit than this refund leaves. Don't send the money until those auctions end, or cancel the refund.",
+  BIDMANAGER_UNREACHABLE:
+    "Couldn't read the customer's bids from BidManager. Don't send the money yet; reload the page in a minute.",
+};
+
 const STAGE: Record<AdminDepositDetail["pendingRefunds"][number]["stage"], string> = {
   waiting_for_bidmanager: "Waiting for BidManager to confirm the lower limit.",
   sending: "BidManager confirmed. Sending the refund to the payment provider.",
@@ -277,10 +317,13 @@ const STAGE: Record<AdminDepositDetail["pendingRefunds"][number]["stage"], strin
 function PendingRefund({
   depositId,
   request,
+  hold,
 }: {
   depositId: number;
   request: AdminDepositDetail["pendingRefunds"][number];
+  hold: Hold;
 }) {
+  const held = hold && !request.sentAt && request.stage !== "waiting_for_bidmanager";
   const fields = (
     <>
       <input type="hidden" name="depositId" value={depositId} />
@@ -292,9 +335,18 @@ function PendingRefund({
       <AlertDescription className="space-y-3">
         <p>
           Refund of {eur(request.amountEurCents)} started {formatDateTime(request.createdAt, "en")}.{" "}
-          {request.sentAt ? "Sent; waiting for the payment provider." : STAGE[request.stage]} That
-          amount is held back.
+          {request.sentAt
+            ? "Sent; waiting for the payment provider."
+            : held
+              ? HOLD[hold]
+              : STAGE[request.stage]}{" "}
+          That amount is held back.
         </p>
+        {held && request.stage === "record_manual_refund" && (
+          <p className="text-body-s">
+            Already sent the money? Record it with the bank reference so the ledger matches.
+          </p>
+        )}
         {request.stage === "record_manual_refund" && (
           <form action={recordManualRefundAction} className="flex flex-wrap gap-2">
             {fields}

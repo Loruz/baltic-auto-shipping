@@ -6,7 +6,12 @@ import {
   storeStripeEvent,
   type PaymentProvider,
 } from "@bas/billing";
-import { createBiddingProvider, pushBiddingAccounts, type BiddingProvider } from "@bas/bidmanager";
+import {
+  createBiddingProvider,
+  freshCommitments,
+  pushBiddingAccounts,
+  type BiddingProvider,
+} from "@bas/bidmanager";
 import { FakeVatChecker, ViesVatChecker, type VatChecker } from "@bas/customers";
 import { readSettings } from "@bas/db/settings";
 import { FakeKycProvider, type KycProvider } from "@bas/kyc";
@@ -89,7 +94,10 @@ export async function pushBiddingNow(): Promise<void> {
  */
 export async function sendRefundsNow(): Promise<void> {
   try {
-    await sendConfirmedRefunds(getDb().db, getPaymentProvider());
+    const { db } = getDb();
+    await sendConfirmedRefunds(db, getPaymentProvider(), {
+      commitmentsFor: (userId) => freshCommitments(db, getBiddingProvider(), userId),
+    });
   } catch (error) {
     console.error("sending refunds failed; the worker retries", error);
   }

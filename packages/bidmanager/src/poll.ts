@@ -39,35 +39,68 @@ async function linkedCustomers(db: Db): Promise<Map<string, string>> {
 }
 
 /**
- * The `bidmanager.bids` job: each customer's bids, newest first, stopping at the first page with
- * nothing new. A customer's new bids are saved only after the last page is read: if a page fails,
- * nothing is saved and the next run starts again from page 1, so older pages are never skipped.
- * Returns the number of new bids stored.
+ * The `bidmanager.bids` job: each customer's bids (see `pollCustomerBids`). Returns the number of
+ * new bids stored.
  */
 export async function pollBids(db: Db, provider: BiddingProvider): Promise<number> {
   let stored = 0;
   for (const [externalId, userId] of await linkedCustomers(db)) {
-    const fresh: BmBid[] = [];
-    for (let page = 1; ; page++) {
-      const { items, hasNextPage } = await provider.listCustomerBids(externalId, page);
-      const known = items.length
-        ? await db
-            .select({ externalId: auctionBids.externalId })
-            .from(auctionBids)
-            .where(
-              inArray(
-                auctionBids.externalId,
-                items.map((bid) => bid.id),
-              ),
-            )
-        : [];
-      const knownIds = new Set(known.map((row) => row.externalId));
-      const newOnPage = items.filter((bid) => !knownIds.has(bid.id));
-      fresh.push(...newOnPage);
-      if (!hasNextPage || newOnPage.length === 0) break;
-    }
+    stored += await pollOneCustomer(db, provider, externalId, userId);
+  }
+  return stored;
+}
+
+/**
+ * One customer's bids, read fresh from BidManager now: before a refund pays out, after BidManager
+ * confirmed the lower limit, so every bid that limit doesn't cap is known (plan §4.6).
+ */
+export async function pollCustomerBids(
+  db: Db,
+  provider: BiddingProvider,
+  userId: string,
+): Promise<number> {
+  const [row] = await db
+    .select({ externalId: bidmanagerCustomers.externalId })
+    .from(bidmanagerCustomers)
+    .where(eq(bidmanagerCustomers.userId, userId));
+  return row?.externalId ? pollOneCustomer(db, provider, row.externalId, userId) : 0;
+}
+
+/**
+ * Newest first, stopping at the first page with nothing new. The new bids are saved together,
+ * after the last page is read: if a page or a write fails, nothing is saved and the next run starts
+ * again from page 1, so older pages are never skipped.
+ */
+async function pollOneCustomer(
+  db: Db,
+  provider: BiddingProvider,
+  externalId: string,
+  userId: string,
+): Promise<number> {
+  const fresh: BmBid[] = [];
+  for (let page = 1; ; page++) {
+    const { items, hasNextPage } = await provider.listCustomerBids(externalId, page);
+    const known = items.length
+      ? await db
+          .select({ externalId: auctionBids.externalId })
+          .from(auctionBids)
+          .where(
+            inArray(
+              auctionBids.externalId,
+              items.map((bid) => bid.id),
+            ),
+          )
+      : [];
+    const knownIds = new Set(known.map((row) => row.externalId));
+    const newOnPage = items.filter((bid) => !knownIds.has(bid.id));
+    fresh.push(...newOnPage);
+    if (!hasNextPage || newOnPage.length === 0) break;
+  }
+  if (fresh.length === 0) return 0;
+  return db.transaction(async (tx) => {
+    let stored = 0;
     for (const bid of fresh) {
-      const inserted = await db
+      const inserted = await tx
         .insert(auctionBids)
         .values({
           externalId: bid.id,
@@ -75,7 +108,7 @@ export async function pollBids(db: Db, provider: BiddingProvider): Promise<numbe
           provider: bid.provider,
           providerRegion: bid.providerRegion,
           lotNumber: bid.lotNumber,
-          lotId: await catalogueLotId(db, bid.provider, bid.lotNumber),
+          lotId: await catalogueLotId(tx, bid.provider, bid.lotNumber),
           amountUsdCents: cents(bid.amountUsd)!,
           bidType: bid.type,
           auctionPhase: bid.auctionPhase,
@@ -87,8 +120,8 @@ export async function pollBids(db: Db, provider: BiddingProvider): Promise<numbe
         .returning({ id: auctionBids.id });
       stored += inserted.length;
     }
-  }
-  return stored;
+    return stored;
+  });
 }
 
 export interface InvoicePollResult {

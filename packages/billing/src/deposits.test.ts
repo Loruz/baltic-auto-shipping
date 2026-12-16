@@ -143,6 +143,19 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
     idempotencyKey: randomUUID(),
     commitments: NONE,
   });
+  /**
+   * Stands in for @bas/bidmanager's `freshCommitments`: unsettled won cars from the database, and
+   * the active bids a test sets in `activeBidsNow`.
+   */
+  let activeBidsNow = 0;
+  const commitmentsFor = async (userId: string): Promise<OpenCommitments> => {
+    const cars = await db
+      .select({ id: wonCars.id })
+      .from(wonCars)
+      .where(and(eq(wonCars.userId, userId), eq(wonCars.status, "unsettled")));
+    return { unsettledWonCars: cars.length, activeBidsUsdCents: activeBidsNow };
+  };
+  const sendRefunds = () => sendConfirmedRefunds(db, provider, { commitmentsFor });
   /** What the bidmanager.push job records once BidManager confirms the latest state. */
   const confirmBidManager = (userId: string) =>
     db.execute(
@@ -299,12 +312,12 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
       await reserveRefund(db, action); // double click: one reservation
       // The reservation takes the limit off at once, before any money moves.
       expect(await pendingRefundsUsdCents(db, userId)).toBe(STANDARD_USD);
-      expect(await sendConfirmedRefunds(db, provider)).toEqual({ sent: 0, failed: [] });
+      expect(await sendRefunds()).toEqual({ sent: 0, held: [], failed: [] });
       expect(spy).not.toHaveBeenCalled();
 
       await confirmBidManager(userId);
-      expect((await sendConfirmedRefunds(db, provider)).sent).toBe(1);
-      expect((await sendConfirmedRefunds(db, provider)).sent).toBe(0);
+      expect((await sendRefunds()).sent).toBe(1);
+      expect((await sendRefunds()).sent).toBe(0);
       expect(spy).toHaveBeenCalledTimes(1);
     } finally {
       spy.mockRestore();
@@ -397,7 +410,7 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
     await confirmBidManager(userId);
     const spy = vi.spyOn(provider, "refund").mockRejectedValueOnce(new Error("provider timeout"));
     try {
-      expect((await sendConfirmedRefunds(db, provider)).failed).toEqual([
+      expect((await sendRefunds()).failed).toEqual([
         { idempotencyKey: second.idempotencyKey, error: "provider timeout" },
       ]);
       await expectCode(
@@ -405,7 +418,7 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
         "REFUND_ALREADY_SENT",
       );
       // The retry sends the same key and amount, so the provider refunds once.
-      expect((await sendConfirmedRefunds(db, provider)).sent).toBe(1);
+      expect((await sendRefunds()).sent).toBe(1);
       expect(spy.mock.calls.map((call) => call.slice(1))).toEqual([
         [STANDARD_EUR, second.idempotencyKey],
         [STANDARD_EUR, second.idempotencyKey],
@@ -431,8 +444,8 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
       throw new Error("response lost");
     });
     try {
-      expect((await sendConfirmedRefunds(db, provider)).failed).toHaveLength(1);
-      expect((await sendConfirmedRefunds(db, provider)).sent).toBe(0);
+      expect((await sendRefunds()).failed).toHaveLength(1);
+      expect((await sendRefunds()).sent).toBe(0);
       expect(spy).toHaveBeenCalledTimes(1);
     } finally {
       spy.mockRestore();
@@ -471,10 +484,35 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
       })
       .returning();
     await confirmBidManager(userId);
-    expect(await sendConfirmedRefunds(db, provider)).toEqual({ sent: 0, failed: [] });
+    expect(await sendRefunds()).toMatchObject({
+      sent: 0,
+      held: [{ reason: "REFUND_BLOCKED_WON_CARS" }],
+    });
 
     await db.update(wonCars).set({ status: "settled" }).where(eq(wonCars.id, car!.id));
-    expect((await sendConfirmedRefunds(db, provider)).sent).toBe(1);
+    expect((await sendRefunds()).sent).toBe(1);
+  });
+
+  it("a bid placed before BidManager lowered the limit holds the money until it is covered", async () => {
+    const userId = await customer();
+    const deposit = await payByCard(userId);
+    await reserveRefund(db, refundAction(deposit.id, userId));
+    await confirmBidManager(userId);
+    // Read fresh after the confirmation: a $3,000 bid the full refund would leave uncovered.
+    activeBidsNow = 300_000;
+    const spy = vi.spyOn(provider, "refund");
+    try {
+      expect(await sendRefunds()).toMatchObject({
+        sent: 0,
+        held: [{ reason: "REFUND_BLOCKED_ACTIVE_BIDS" }],
+      });
+      expect(spy).not.toHaveBeenCalled();
+      activeBidsNow = 0; // the auction ended without a win
+      expect((await sendRefunds()).sent).toBe(1);
+    } finally {
+      activeBidsNow = 0;
+      spy.mockRestore();
+    }
   });
 
   it("two refunds at once on one customer can't both pass the active-bids check", async () => {
@@ -515,21 +553,16 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
     await expectCode(record(), "REFUND_NOT_CONFIRMED");
     // The worker never sends a manual payment's money.
     await confirmBidManager(userId);
-    expect((await sendConfirmedRefunds(db, provider)).sent).toBe(0);
+    expect((await sendRefunds()).sent).toBe(0);
 
-    // A win found after the reservation blocks it too, until the car is settled.
-    const [car] = await db
-      .insert(wonCars)
-      .values({
-        invoiceExternalId: `inv_${randomUUID()}`,
-        userId,
-        provider: "IAAI",
-        lotNumber: "11223344",
-        bidUsdCents: 100_000,
-      })
-      .returning();
-    await expectCode(record(), "REFUND_BLOCKED_WON_CARS");
-    await db.update(wonCars).set({ status: "settled" }).where(eq(wonCars.id, car!.id));
+    // Money already sent is always recorded, even if a win turned up since (the page warned).
+    await db.insert(wonCars).values({
+      invoiceExternalId: `inv_${randomUUID()}`,
+      userId,
+      provider: "IAAI",
+      lotNumber: "11223344",
+      bidUsdCents: 100_000,
+    });
 
     await record();
     await expectCode(record(), "REFUND_NOT_PENDING");

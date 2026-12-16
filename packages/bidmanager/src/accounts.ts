@@ -16,6 +16,8 @@ import {
   type wonCarStatus,
 } from "@bas/db/schema";
 import { and, desc, eq, sql } from "drizzle-orm";
+import { pollCustomerBids } from "./poll.ts";
+import type { BiddingProvider } from "./types.ts";
 
 export type WonCarStatus = (typeof wonCarStatus.enumValues)[number];
 
@@ -225,6 +227,19 @@ export async function openCommitments(
       .filter((row) => row.kind === "bid" && row.status === "active")
       .reduce((sum, row) => sum + row.amountUsdCents, 0),
   };
+}
+
+/**
+ * `openCommitments` with the customer's bids first read fresh from BidManager. Used once BidManager
+ * confirmed a refund's lower limit, before money goes out (billing's `CommitmentsFor`).
+ */
+export async function freshCommitments(
+  db: Db,
+  provider: BiddingProvider,
+  userId: string,
+): Promise<OpenCommitments> {
+  await pollCustomerBids(db, provider, userId);
+  return openCommitments(db, userId);
 }
 
 /* ───────────────────────────── Won cars in /admin ───────────────────────────── */

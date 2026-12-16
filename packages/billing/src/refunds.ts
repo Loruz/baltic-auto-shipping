@@ -2,7 +2,8 @@
  * Refunds through support (plan §4.6). Staff never send money straight away:
  *   1. `reserveRefund` checks the customer's open commitments, reserves the amount (which lowers
  *      the limit at once) and asks BidManager to sync.
- *   2. Once BidManager confirms the lower limit, `sendConfirmedRefunds` (worker job
+ *   2. Once BidManager confirms the lower limit, the customer's commitments are checked again with
+ *      their bids read fresh (`refundHold`). Then `sendConfirmedRefunds` (worker job
  *      `refunds.send`) refunds a Stripe deposit; staff record a manual one with
  *      `recordManualRefund` after returning the money themselves.
  *   3. Until the money is sent, `cancelRefund` gives the limit back.
@@ -40,6 +41,13 @@ export interface OpenCommitments {
   /** The highest bid on each lot whose auction hasn't ended, added up. */
   activeBidsUsdCents: number;
 }
+
+/**
+ * Reads the customer's open commitments fresh (from @bas/bidmanager's `freshCommitments`: their
+ * bids re-read from BidManager). The worker and the web app pass it in, so billing doesn't depend
+ * on the BidManager package.
+ */
+export type CommitmentsFor = (userId: string) => Promise<OpenCommitments>;
 
 /** The limit pending refund reservations take off the customer, in USD cents. */
 export async function pendingRefundsUsdCents(db: Db | Tx, userId: string): Promise<number> {
@@ -118,6 +126,24 @@ export async function reserveRefund(
   });
 }
 
+/**
+ * Why money for a confirmed reservation must not go out yet, or null when it may. Checked after
+ * BidManager confirmed the lower limit, with fresh commitments: a bid placed before the limit came
+ * down, or a win found since the reservation, holds it. The pending reservations, this one
+ * included, are already off the limit.
+ */
+export async function refundHold(
+  db: Db | Tx,
+  userId: string,
+  commitments: OpenCommitments,
+): Promise<"REFUND_BLOCKED_WON_CARS" | "REFUND_BLOCKED_ACTIVE_BIDS" | null> {
+  if (commitments.unsettledWonCars > 0) return "REFUND_BLOCKED_WON_CARS";
+  const limitLeft = (await grantedLimit(db, userId)) - (await pendingRefundsUsdCents(db, userId));
+  return commitments.activeBidsUsdCents > Math.max(0, limitLeft)
+    ? "REFUND_BLOCKED_ACTIVE_BIDS"
+    : null;
+}
+
 /** BidManager confirmed every change up to and including the reservation. */
 const confirmedByBidManager = gte(
   bidmanagerCustomers.pushedVersion,
@@ -125,9 +151,8 @@ const confirmedByBidManager = gte(
 );
 
 /**
- * A win found after the reservation (the invoice poll can run after the check) holds the money
- * until the car is settled or staff cancel the refund. Once a send has started, it is finished:
- * the provider may already be moving the money.
+ * A last guard in the statement that starts the send, for a win stored after `refundHold` ran.
+ * Once a send has started, it is finished: the provider may already be moving the money.
  */
 const noNewWinBlocksSending = or(
   isNotNull(depositRefundRequests.sentAt),
@@ -139,34 +164,47 @@ const noNewWinBlocksSending = or(
 )!;
 
 /**
- * Step 2 for Stripe deposits (worker job `refunds.send`). A provider failure keeps the
+ * Step 2 for Stripe deposits (worker job `refunds.send`). Before the first send, fresh
+ * commitments are checked (`refundHold`); a held refund waits, and is checked again next run,
+ * until the car is settled, the auction ends or staff cancel it. A provider failure keeps the
  * reservation, marked sent: the next run retries with the same key and amount, so the provider
  * refunds once. The response and the `refund.created` webhook both complete it.
  */
 export async function sendConfirmedRefunds(
   db: Db,
   provider: PaymentProvider,
-  { limit = 10 } = {},
-): Promise<{ sent: number; failed: { idempotencyKey: string; error: string }[] }> {
+  { commitmentsFor, limit = 10 }: { commitmentsFor: CommitmentsFor; limit?: number },
+): Promise<{
+  sent: number;
+  held: { idempotencyKey: string; reason: string }[];
+  failed: { idempotencyKey: string; error: string }[];
+}> {
   const due = await db
-    .select({ idempotencyKey: depositRefundRequests.idempotencyKey })
+    .select({
+      idempotencyKey: depositRefundRequests.idempotencyKey,
+      sentAt: depositRefundRequests.sentAt,
+      userId: deposits.userId,
+    })
     .from(depositRefundRequests)
     .innerJoin(deposits, eq(deposits.id, depositRefundRequests.depositId))
     .innerJoin(bidmanagerCustomers, eq(bidmanagerCustomers.userId, deposits.userId))
     .where(
-      and(
-        pendingReservation,
-        isNotNull(deposits.stripePaymentIntentId),
-        confirmedByBidManager,
-        noNewWinBlocksSending,
-      ),
+      and(pendingReservation, isNotNull(deposits.stripePaymentIntentId), confirmedByBidManager),
     )
     .orderBy(asc(depositRefundRequests.createdAt))
     .limit(limit);
   let sent = 0;
+  const held: { idempotencyKey: string; reason: string }[] = [];
   const failed: { idempotencyKey: string; error: string }[] = [];
-  for (const { idempotencyKey } of due) {
+  for (const { idempotencyKey, sentAt, userId } of due) {
     try {
+      if (!sentAt) {
+        const reason = await refundHold(db, userId, await commitmentsFor(userId));
+        if (reason) {
+          held.push({ idempotencyKey, reason });
+          continue;
+        }
+      }
       if (await sendRefund(db, provider, idempotencyKey)) sent += 1;
     } catch (error) {
       failed.push({
@@ -175,7 +213,7 @@ export async function sendConfirmedRefunds(
       });
     }
   }
-  return { sent, failed };
+  return { sent, held, failed };
 }
 
 async function sendRefund(db: Db, provider: PaymentProvider, idempotencyKey: string) {
@@ -223,7 +261,9 @@ async function sendRefund(db: Db, provider: PaymentProvider, idempotencyKey: str
 
 /**
  * Step 2 for a manual payment: staff returned the money outside Stripe, after BidManager confirmed
- * the lower limit, and record it here with the bank reference.
+ * the lower limit, and record it here with the bank reference. The deposit page checks
+ * `refundHold` before it tells staff to pay; recording is never refused once BidManager confirmed,
+ * because by then the money has usually left and the ledger must show it.
  */
 export async function recordManualRefund(
   db: Db,
@@ -247,12 +287,6 @@ export async function recordManualRefund(
         ),
       );
     if (!confirmed) throw new BillingError("REFUND_NOT_CONFIRMED");
-    const [wonCar] = await tx
-      .select({ id: wonCars.id })
-      .from(wonCars)
-      .where(and(eq(wonCars.userId, deposit.userId), eq(wonCars.status, "unsettled")))
-      .limit(1);
-    if (wonCar) throw new BillingError("REFUND_BLOCKED_WON_CARS");
 
     const [row] = await tx
       .insert(depositTransactions)

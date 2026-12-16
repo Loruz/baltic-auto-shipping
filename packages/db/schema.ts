@@ -929,7 +929,10 @@ export const accessRequests = pgTable(
     auction: text("auction").notNull(),
     note: text("note"),
     status: accessRequestStatus("status").notNull().default("new"),
-    /** The BidManager auction account support assigned when granting. */
+    /**
+     * The BidManager auction account support assigned when granting. On a request still open, a
+     * grant of this account was sent and its answer lost: it may be assigned (see access.ts).
+     */
     grantedAccountId: text("granted_account_id"),
     staffNotes: text("staff_notes"),
     handledBy: text("handled_by").references(() => user.id),

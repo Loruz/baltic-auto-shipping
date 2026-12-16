@@ -1,6 +1,7 @@
 import { syncChanges, syncRefresh, syncResults, type LotDataProvider } from "@bas/auctions";
 import {
   alertOverdueWonCars,
+  freshCommitments,
   pollBids,
   pollInvoices,
   pushBiddingAccounts,
@@ -66,13 +67,17 @@ const processors: Record<string, Processor> = {
     if (pushed > 0) log.info({ pushed }, "bidmanager.push");
     for (const failure of failed) log.error(failure, "bidmanager push failed");
   },
-  async "refunds.send"(_job, { log, db, paymentProvider }) {
+  async "refunds.send"(_job, { log, db, paymentProvider, biddingProvider }) {
     if (!paymentProvider) {
       log.warn("refunds.send skipped: no refund adapter for this PAYMENT_PROVIDER yet");
       return;
     }
-    const { sent, failed } = await sendConfirmedRefunds(db, paymentProvider);
+    const { sent, held, failed } = await sendConfirmedRefunds(db, paymentProvider, {
+      commitmentsFor: (userId) => freshCommitments(db, biddingProvider, userId),
+    });
     if (sent > 0) log.info({ sent }, "refunds.send");
+    // A held refund waits for its car to be settled or its auction to end; staff see why.
+    for (const hold of held) log.warn(hold, "refund held");
     // Each failure keeps its reservation and is retried with the same key on the next run.
     for (const failure of failed) log.error(failure, "refund failed");
   },

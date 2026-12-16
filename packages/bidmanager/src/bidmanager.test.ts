@@ -23,6 +23,7 @@ import {
   FakeBiddingProvider,
   alertOverdueWonCars,
   answerAccessRequest,
+  freshCommitments,
   openCommitments,
   requestAuctionAccess,
   biddingAccess,
@@ -154,9 +155,10 @@ describe.skipIf(!baseUrl)("BidManager integration against Postgres", () => {
 
   it("switches off a customer created before a crash who should now be inactive", async () => {
     const userId = await customerWithLimit();
-    const update = vi.spyOn(provider, "updateCustomer").mockRejectedValueOnce(new Error("timeout"));
+    // Created in BidManager, then assigning the auction accounts failed.
+    const assign = vi.spyOn(provider, "assignAccount").mockRejectedValueOnce(new Error("timeout"));
     expect((await pushBiddingAccounts(db, provider)).failed).toHaveLength(1);
-    update.mockRestore();
+    assign.mockRestore();
     expect((await row(userId)).externalId).toBeNull();
 
     // Suspended (or fully refunded) before the retry: the account made before the crash must go off.
@@ -169,6 +171,14 @@ describe.skipIf(!baseUrl)("BidManager integration against Postgres", () => {
     expect((await row(userId)).externalId).not.toBeNull();
     expect((await remote(userId)).active).toBe(false);
     expect(await messages(userId, "customer.bidding_ready")).toHaveLength(0);
+    // The accounts are assigned while switched off, so switching on later finds them in place.
+    expect((await remote(userId)).accountIds).toEqual(["fake-copart-usa", "fake-iaai-usa"]);
+    await setSuspended(db, { userId, suspended: false, staffUserId: userId });
+    await push();
+    expect(await remote(userId)).toMatchObject({
+      active: true,
+      accountIds: ["fake-copart-usa", "fake-iaai-usa"],
+    });
   });
 
   it("a bid poll that fails on a later page saves nothing, so the retry reads every page", async () => {
@@ -193,11 +203,38 @@ describe.skipIf(!baseUrl)("BidManager integration against Postgres", () => {
       );
     await expect(pollBids(db, provider)).rejects.toThrow("timeout");
     list.mockRestore();
+    const stored = async () =>
+      (
+        (await db.execute(
+          sql`select count(*)::int as count from auction_bids where user_id = ${userId}`,
+        )) as unknown as [{ count: number }]
+      )[0].count;
+    expect(await stored()).toBe(0);
+
+    // A write that fails on the oldest bid (no amount) rolls back the 100 newer ones too.
+    const broken = vi.spyOn(provider, "listCustomerBids").mockImplementation(async (id, page) => {
+      const result = await original(id, page);
+      if (id !== customerId || page !== 2) return result;
+      return {
+        ...result,
+        items: result.items.map((bid) => ({ ...bid, amountUsd: null as unknown as number })),
+      };
+    });
+    await expect(pollBids(db, provider)).rejects.toThrow();
+    broken.mockRestore();
+    expect(await stored()).toBe(0);
+
     await pollBids(db, provider);
-    const [{ count }] = (await db.execute(
-      sql`select count(*)::int as count from auction_bids where user_id = ${userId}`,
-    )) as unknown as [{ count: number }];
-    expect(count).toBe(101);
+    expect(await stored()).toBe(101);
+  });
+
+  it("fresh commitments read a bid the poll has not stored yet", async () => {
+    const userId = await customerWithLimit();
+    await push();
+    const customerId = (await row(userId)).externalId!;
+    await fakePlaceBid(db, { customerId, provider: "IAAI", lotNumber: "8888", amountUsd: 3_000 });
+    expect((await openCommitments(db, userId)).activeBidsUsdCents).toBe(0);
+    expect((await freshCommitments(db, provider, userId)).activeBidsUsdCents).toBe(300_000);
   });
 
   it("a top-up raises the limits; a suspension switches the customer off", async () => {
@@ -405,7 +442,7 @@ describe.skipIf(!baseUrl)("BidManager integration against Postgres", () => {
     expect(row).toMatchObject({ status: "declined", staffNotes: "Not offered" });
   });
 
-  it("a decline sent while a grant is talking to BidManager waits, then finds it answered", async () => {
+  it("a decline sent while a grant is talking to BidManager is refused", async () => {
     const userId = await customerWithLimit();
     await push();
     const requestId = await requestAuctionAccess(db, { userId, auction: "Copart" });
@@ -417,8 +454,7 @@ describe.skipIf(!baseUrl)("BidManager integration against Postgres", () => {
         staffUserId: userId,
         status: "declined",
       });
-      // Give the decline time to reach the database and wait on the lock.
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await decline.catch(() => {});
       return original(...args);
     });
     try {
@@ -432,12 +468,46 @@ describe.skipIf(!baseUrl)("BidManager integration against Postgres", () => {
       assign.mockRestore();
     }
     await expect(decline).rejects.toSatisfy(
-      (error) => error instanceof AccessRequestError && error.code === "REQUEST_NOT_OPEN",
+      (error) => error instanceof AccessRequestError && error.code === "GRANT_UNRESOLVED",
     );
     const [request] = await db
       .select()
       .from(accessRequests)
       .where(eq(accessRequests.id, requestId));
     expect(request).toMatchObject({ status: "granted", grantedAccountId: "fake-copart-usa" });
+  });
+
+  it("a grant whose answer was lost can't be declined, only granted again", async () => {
+    const userId = await customerWithLimit();
+    await push();
+    const requestId = await requestAuctionAccess(db, { userId, auction: "Copart" });
+    const answer = (status: "granted" | "declined", accountId = "fake-copart-usa") =>
+      answerAccessRequest(
+        db,
+        provider,
+        status === "granted"
+          ? { requestId, staffUserId: userId, status, accountId }
+          : { requestId, staffUserId: userId, status },
+      );
+    const original = provider.assignAccount.bind(provider);
+    // BidManager assigns the account, but the answer times out.
+    const assign = vi.spyOn(provider, "assignAccount").mockImplementationOnce(async (...args) => {
+      await original(...args);
+      throw new Error("timeout");
+    });
+    await expect(answer("granted")).rejects.toThrow("timeout");
+    assign.mockRestore();
+    const unresolved = (error: unknown) =>
+      error instanceof AccessRequestError && error.code === "GRANT_UNRESOLVED";
+    await expect(answer("declined")).rejects.toSatisfy(unresolved);
+    await expect(answer("granted", "fake-iaai-usa")).rejects.toSatisfy(unresolved);
+
+    await answer("granted");
+    const [request] = await db
+      .select()
+      .from(accessRequests)
+      .where(eq(accessRequests.id, requestId));
+    expect(request).toMatchObject({ status: "granted", grantedAccountId: "fake-copart-usa" });
+    expect(await messages(userId, "customer.access_granted")).toHaveLength(1);
   });
 });

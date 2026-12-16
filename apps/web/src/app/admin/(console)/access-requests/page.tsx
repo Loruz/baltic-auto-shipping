@@ -102,11 +102,18 @@ function RequestCard({
       {request.staffNotes && (
         <p className="text-body-s text-ink-muted">Staff notes: {request.staffNotes}</p>
       )}
-      {request.grantedAccountId && (
-        <p className="text-body-s">
-          Account assigned: <span className="font-mono">{request.grantedAccountId}</span>
-        </p>
-      )}
+      {request.grantedAccountId &&
+        (isOpen ? (
+          <p className="text-body-s text-warning">
+            A grant of <span className="font-mono">{request.grantedAccountId}</span> may have gone
+            through: BidManager did not answer. Grant it again; it can&apos;t be declined until
+            then.
+          </p>
+        ) : (
+          <p className="text-body-s">
+            Account assigned: <span className="font-mono">{request.grantedAccountId}</span>
+          </p>
+        ))}
       {isOpen && (
         <form action={answerAccessRequestAction} className="space-y-3 border-t border-line pt-3">
           <input type="hidden" name="requestId" value={request.id} />
@@ -122,7 +129,7 @@ function RequestCard({
                 name="accountId"
                 aria-label="Auction account to assign"
                 className="h-9 rounded-md border border-line bg-surface px-2"
-                defaultValue=""
+                defaultValue={request.grantedAccountId ?? ""}
               >
                 <option value="">Auction account to assign…</option>
                 {accounts.map((account) => (

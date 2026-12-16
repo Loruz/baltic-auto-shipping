@@ -14,7 +14,11 @@ const OPEN: AccessRequestStatus[] = ["new", "in_progress"];
 export class AccessRequestError extends Error {
   constructor(
     readonly code:
-      "REQUEST_NOT_OPEN" | "NO_BIDMANAGER_CUSTOMER" | "AUCTION_REQUIRED" | "ACCOUNT_NOT_ALLOWED",
+      | "REQUEST_NOT_OPEN"
+      | "NO_BIDMANAGER_CUSTOMER"
+      | "AUCTION_REQUIRED"
+      | "ACCOUNT_NOT_ALLOWED"
+      | "GRANT_UNRESOLVED",
   ) {
     super(code);
     this.name = "AccessRequestError";
@@ -108,10 +112,13 @@ export async function adminAccessRequests(
 }
 
 /**
- * Support's answer. "in_progress" only saves notes; "granted" assigns the auction account in
- * BidManager first, then records it and emails the customer; "declined" closes the request.
- * The request stays locked from the check to the write, so a decline at the same moment waits
- * and then finds the request closed. Only US accounts can be granted (C12).
+ * Support's answer. "in_progress" only saves notes; "declined" closes the request; "granted"
+ * assigns the auction account in BidManager, then records it and emails the customer.
+ *
+ * A grant first saves the account on the open request, then calls BidManager. If BidManager
+ * assigned it but the answer was lost, the request stays open with that account: it can't be
+ * declined (the customer may already have access, and the API can't take it away), only granted
+ * again with the same account, which is safe to repeat. Only US accounts are granted (C12).
  */
 export async function answerAccessRequest(
   db: Db,
@@ -136,28 +143,44 @@ export async function answerAccessRequest(
     if (!account || !isUsAccount(account)) throw new AccessRequestError("ACCOUNT_NOT_ALLOWED");
   }
 
-  await db.transaction(async (tx) => {
-    const [found] = await tx
+  const found = await db.transaction(async (tx) => {
+    const [row] = await tx
       .select({ request: accessRequests, externalId: bidmanagerCustomers.externalId })
       .from(accessRequests)
       .leftJoin(bidmanagerCustomers, eq(bidmanagerCustomers.userId, accessRequests.userId))
       .where(eq(accessRequests.id, input.requestId))
       .for("update", { of: accessRequests });
-    if (!found || !OPEN.includes(found.request.status)) {
+    if (!row || !OPEN.includes(row.request.status)) {
       throw new AccessRequestError("REQUEST_NOT_OPEN");
     }
-    if (input.status === "granted") {
-      if (!found.externalId) throw new AccessRequestError("NO_BIDMANAGER_CUSTOMER");
-      // Assigning twice is harmless, so a retry after a failure below is safe.
-      await provider.assignAccount(found.externalId, input.accountId);
+    const attempted = row.request.grantedAccountId;
+    if (
+      attempted &&
+      (input.status === "declined" || (input.status === "granted" && input.accountId !== attempted))
+    ) {
+      throw new AccessRequestError("GRANT_UNRESOLVED");
     }
+    if (input.status === "granted") {
+      if (!row.externalId) throw new AccessRequestError("NO_BIDMANAGER_CUSTOMER");
+      // Saved before BidManager is called, so a lost answer can't be followed by a decline.
+      await tx
+        .update(accessRequests)
+        .set({ grantedAccountId: input.accountId, updatedAt: sql`now()` })
+        .where(eq(accessRequests.id, input.requestId));
+    }
+    return row;
+  });
 
+  if (input.status === "granted") {
+    await provider.assignAccount(found.externalId!, input.accountId);
+  }
+
+  await db.transaction(async (tx) => {
     const closes = input.status !== "in_progress";
     const [updated] = await tx
       .update(accessRequests)
       .set({
         status: input.status,
-        grantedAccountId: input.status === "granted" ? input.accountId : null,
         staffNotes: input.staffNotes?.trim() || found.request.staffNotes,
         handledBy: input.staffUserId,
         handledAt: closes ? sql`now()` : null,
@@ -165,6 +188,7 @@ export async function answerAccessRequest(
       })
       .where(and(eq(accessRequests.id, input.requestId), inArray(accessRequests.status, OPEN)))
       .returning({ id: accessRequests.id });
+    // Another grant of the same account finished first: it already recorded and emailed.
     if (!updated) throw new AccessRequestError("REQUEST_NOT_OPEN");
     if (input.status === "granted") {
       await queueCustomerMessage(tx, found.request.userId, "customer.access_granted", {
