@@ -1,22 +1,10 @@
-"use client";
+import { NotFoundContent } from "@/components/site/NotFoundContent";
 
-import { isLocale, messages } from "@bas/i18n";
-import type { Route } from "next";
-import Link from "next/link";
-import { usePathname } from "next/navigation";
-
-/** Unknown pages and lots (removed by the auction, or hidden by staff) inside the site layout. */
+/** An address no page matches. */
 export default function NotFound() {
-  const segment = usePathname().split("/")[1] ?? "";
-  const locale = isLocale(segment) ? segment : "lt";
-  const t = messages[locale].notFound;
   return (
-    <main className="bas-wrap flex flex-col items-start gap-4 py-16">
-      <h1 className="m-0 text-heading-l">{t.title}</h1>
-      <p className="m-0 text-ink-muted">{t.text}</p>
-      <Link className="bas-btn bas-btn--primary" href={`/${locale}/search` as Route}>
-        {t.back}
-      </Link>
+    <main className="bas-wrap py-16">
+      <NotFoundContent />
     </main>
   );
 }

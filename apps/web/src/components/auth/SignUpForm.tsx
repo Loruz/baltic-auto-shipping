@@ -1,18 +1,26 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { TextField } from "@/components/forms/TextField";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
 import { authClient } from "@/lib/auth-client";
+import { SubmitButton } from "@/components/auth/SubmitButton";
+import { GoogleButton } from "./GoogleButton";
 import { signUpSchema, type AuthMessages, type SignUpValues } from "./schemas";
 
-export function SignUpForm({ locale, t }: { locale: string; t: AuthMessages }) {
+export function SignUpForm({
+  locale,
+  googleEnabled,
+  t,
+}: {
+  locale: string;
+  googleEnabled: boolean;
+  t: AuthMessages;
+}) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const form = useForm<SignUpValues>({
@@ -33,7 +41,7 @@ export function SignUpForm({ locale, t }: { locale: string; t: AuthMessages }) {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-6">
       {error && (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
@@ -57,17 +65,15 @@ export function SignUpForm({ locale, t }: { locale: string; t: AuthMessages }) {
             type="password"
             autoComplete="new-password"
           />
-          <Button type="submit" className="w-full" disabled={form.formState.isSubmitting}>
-            {t.auth.signUp}
-          </Button>
+          <SubmitButton pending={form.formState.isSubmitting}>{t.auth.signUp}</SubmitButton>
         </FieldGroup>
       </form>
-      <p className="text-body-s text-ink-muted">
-        {t.auth.haveAccount}{" "}
-        <Link href={`/${locale}/sign-in`} className="text-brand underline underline-offset-4">
-          {t.auth.signIn}
-        </Link>
-      </p>
+      {googleEnabled && (
+        <>
+          <div className="bas-or">{t.auth.or}</div>
+          <GoogleButton label={t.auth.signUpWithGoogle} callbackURL={`/${locale}/account`} />
+        </>
+      )}
     </div>
   );
 }

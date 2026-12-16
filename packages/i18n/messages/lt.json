@@ -34,7 +34,49 @@
     "emailVerified": "El. paštas patvirtintas",
     "emailNotVerified": "El. paštas nepatvirtintas",
     "resendVerification": "Siųsti patvirtinimo laišką dar kartą",
-    "verificationSent": "Patvirtinimo laiškas išsiųstas."
+    "verificationSent": "Patvirtinimo laiškas išsiųstas.",
+    "otherLanguage": "English",
+    "newHere": "Esate čia pirmą kartą?",
+    "createAccountLink": "Susikurkite paskyrą",
+    "orWithEmail": "arba el. paštu",
+    "or": "arba",
+    "signUpWithGoogle": "Registruotis su Google",
+    "staffNote": "Darbuotojų paskyroms dar reikia kodo iš autentifikavimo programėlės.",
+    "panelSignInTitle": "Automobiliai iš Copart ir IAAI su kaina iki jūsų durų",
+    "panelSignInText": "Sužinokite, kiek automobilis iš tikrųjų kainuos eurais, ir statykite gyvai aukcione BidManager programėlėje.",
+    "promises": [
+      {
+        "title": "Grąžinamas depozitas",
+        "text": "10 % jūsų statymų limito. 10 000 $ limitui reikia 1 000 $ depozito, mokamo eurais."
+      },
+      {
+        "title": "Galutinė kaina prie kiekvieno loto",
+        "text": "Aukciono mokesčiai, tempimas, gabenimas, PVM ir mūsų mokestis – eurais."
+      },
+      {
+        "title": "Statote gyvai",
+        "text": "BidManager programėlėje, mūsų JAV Copart ir IAAI paskyrose, todėl savų jums nereikia."
+      }
+    ],
+    "panelSignUpTitle": "Trys žingsniai iki pirmo statymo",
+    "panelSignUpText": "Naršyti ir skaičiuoti kainą galima nemokamai. Kad galėtumėte statyti, reikia paskyros, tapatybės patikros ir depozito.",
+    "steps": [
+      {
+        "title": "Susikurkite paskyrą",
+        "text": "El. paštas ir slaptažodis arba Google. Apie minutę."
+      },
+      {
+        "title": "Patvirtinkite tapatybę",
+        "text": "Asmens dokumento nuotrauka ir asmenukė. Apie 3 minutes."
+      },
+      {
+        "title": "Sumokėkite grąžinamą depozitą",
+        "text": "Įveskite sąskaitos duomenis ir sumokėkite 10 % limito kortele arba pavedimu. BidManager paskyra bus paruošta po minutės."
+      }
+    ],
+    "partnerAlt": "Oficialus IAA „Market Alliance“ partneris Lietuvoje: Baltic Auto Shipping, Inc.",
+    "panelStaffTitle": "Darbuotojų konsolė",
+    "panelStaffText": "Klientai, depozitai, laimėti automobiliai ir BidManager paskyros. Prisijunkite slaptažodžiu ir kodu iš autentifikavimo programėlės."
   },
   "validation": {
     "required": "Užpildykite šį lauką.",

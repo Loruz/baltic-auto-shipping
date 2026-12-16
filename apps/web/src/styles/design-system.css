@@ -1195,6 +1195,40 @@ a.bas-tab {
   }
 }
 
+/* Numbered steps on the gradient panel ("Create account"): the current step is filled */
+.bas-steps__num {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-weight: 600;
+  font-size: 14px;
+  border: 1.5px solid var(--ds-on-brand);
+}
+.bas-steps__num[data-now] {
+  background: var(--bas-grad-sea);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 6px 16px -6px rgba(21, 111, 163, 0.8);
+}
+/* "or with email" between the Google button and the form */
+.bas-or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--ds-ink-subtle);
+  font-size: 13px;
+}
+.bas-or::before,
+.bas-or::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--ds-line);
+}
+
 /* Baltic signature: the blue-to-sky rule from shipbaltic.com's footer */
 .bas-rule-sky {
   height: 4px;

@@ -9,9 +9,9 @@ import { AuthCard } from "@/components/auth/AuthCard";
 import { signInSchema, type SignInValues } from "@/components/auth/schemas";
 import { TextField } from "@/components/forms/TextField";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
 import { authClient } from "@/lib/auth-client";
+import { SubmitButton } from "@/components/auth/SubmitButton";
 
 export function StaffSignInForm() {
   const router = useRouter();
@@ -58,9 +58,7 @@ export function StaffSignInForm() {
               type="password"
               autoComplete="current-password"
             />
-            <Button type="submit" className="w-full" disabled={form.formState.isSubmitting}>
-              Sign in
-            </Button>
+            <SubmitButton pending={form.formState.isSubmitting}>Sign in</SubmitButton>
           </FieldGroup>
         </form>
       </div>

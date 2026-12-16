@@ -34,7 +34,49 @@
     "emailVerified": "Email confirmed",
     "emailNotVerified": "Email not confirmed yet",
     "resendVerification": "Send the confirmation email again",
-    "verificationSent": "Confirmation email sent."
+    "verificationSent": "Confirmation email sent.",
+    "otherLanguage": "Lietuviškai",
+    "newHere": "New here?",
+    "createAccountLink": "Create an account",
+    "orWithEmail": "or with email",
+    "or": "or",
+    "signUpWithGoogle": "Sign up with Google",
+    "staffNote": "Staff accounts also ask for a code from your authenticator app.",
+    "panelSignInTitle": "Cars from Copart and IAAI, priced to your door",
+    "panelSignInText": "See what a car really costs in euros, then bid live at the auction in the BidManager app.",
+    "promises": [
+      {
+        "title": "Refundable deposit",
+        "text": "10% of your bidding limit. A $10,000 limit needs a $1,000 deposit, paid in euros."
+      },
+      {
+        "title": "Landed price on every lot",
+        "text": "Auction fees, towing, shipping, VAT and our fee, in euros."
+      },
+      {
+        "title": "You bid live",
+        "text": "In BidManager, on our US Copart and IAAI accounts, so you don't need your own."
+      }
+    ],
+    "panelSignUpTitle": "Three steps to your first bid",
+    "panelSignUpText": "Browsing and the calculator are free. To bid, you need an account, an ID check and a deposit.",
+    "steps": [
+      {
+        "title": "Create your account",
+        "text": "Email and password, or Google. About a minute."
+      },
+      {
+        "title": "Verify your identity",
+        "text": "A photo of your ID and a selfie. About 3 minutes."
+      },
+      {
+        "title": "Pay a refundable deposit",
+        "text": "Add your invoice details and pay 10% of your limit by card or bank transfer. Your BidManager account is ready a minute later."
+      }
+    ],
+    "partnerAlt": "Official IAA Market Alliance in Lithuania: Baltic Auto Shipping, Inc.",
+    "panelStaffTitle": "Staff console",
+    "panelStaffText": "Customers, deposits, won cars and BidManager accounts. Sign in with your password and a code from your authenticator app."
   },
   "validation": {
     "required": "Fill in this field.",

@@ -1,6 +1,6 @@
 "use client";
 
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { Controller, type Control, type FieldPath, type FieldValues } from "react-hook-form";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -16,6 +16,8 @@ interface TextFieldProps<T extends FieldValues> extends InputProps {
   label: string;
   /** The rule, in words ("At least 10 characters"); replaced by the error when invalid. */
   description?: string;
+  /** Shown at the end of the label row, e.g. a "Forgot password?" link. */
+  labelAside?: ReactNode;
 }
 
 /**
@@ -27,6 +29,7 @@ export function TextField<T extends FieldValues>({
   name,
   label,
   description,
+  labelAside,
   ...input
 }: TextFieldProps<T>) {
   return (
@@ -38,7 +41,14 @@ export function TextField<T extends FieldValues>({
         const hasHelp = fieldState.invalid || Boolean(description);
         return (
           <Field data-invalid={fieldState.invalid}>
-            <FieldLabel htmlFor={field.name}>{label}</FieldLabel>
+            {labelAside ? (
+              <div className="flex items-baseline justify-between gap-3">
+                <FieldLabel htmlFor={field.name}>{label}</FieldLabel>
+                {labelAside}
+              </div>
+            ) : (
+              <FieldLabel htmlFor={field.name}>{label}</FieldLabel>
+            )}
             <Input
               {...input}
               {...field}
