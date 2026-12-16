@@ -9,7 +9,7 @@ CREATE TYPE "public"."kyc_provider" AS ENUM('ondato', 'veriff', 'fake');--> stat
 CREATE TYPE "public"."kyc_status" AS ENUM('created', 'pending', 'approved', 'declined', 'resubmission_requested', 'expired', 'abandoned');--> statement-breakpoint
 CREATE TYPE "public"."limit_entry_kind" AS ENUM('grant', 'revoke', 'adjust_up', 'adjust_down');--> statement-breakpoint
 CREATE TYPE "public"."lot_status" AS ENUM('upcoming', 'live', 'sold', 'on_approval', 'not_sold', 'removed', 'unknown');--> statement-breakpoint
-CREATE TYPE "public"."notification_channel" AS ENUM('email', 'telegram');--> statement-breakpoint
+CREATE TYPE "public"."notification_channel" AS ENUM('email');--> statement-breakpoint
 CREATE TYPE "public"."notification_status" AS ENUM('queued', 'sending', 'sent', 'failed');--> statement-breakpoint
 CREATE TYPE "public"."odometer_brand" AS ENUM('actual', 'exempt', 'not_actual', 'exceeds_mechanical', 'unknown');--> statement-breakpoint
 CREATE TYPE "public"."payment_method" AS ENUM('card', 'bank_transfer', 'manual');--> statement-breakpoint

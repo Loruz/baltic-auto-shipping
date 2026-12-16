@@ -4,14 +4,11 @@
  */
 import type { Db, Tx } from "@bas/db";
 import { customerProfiles, notifications, siteSettings, user } from "@bas/db/schema";
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import type { TemplateKey } from "./index.ts";
 
-/** `site_settings` keys holding the broker's recipients (D5), each a JSON array of strings. */
-export const BROKER_RECIPIENT_SETTINGS = {
-  email: "broker.alert_emails",
-  telegram: "broker.telegram_chat_ids",
-} as const;
+/** The `site_settings` key holding the broker's alert email addresses (D5), a JSON array. */
+export const BROKER_EMAILS_SETTING = "broker.alert_emails";
 
 type BrokerTemplate = Extract<TemplateKey, `broker.${string}`>;
 
@@ -39,30 +36,25 @@ export async function queueCustomerMessage(
   });
 }
 
-/** Queues one message per broker recipient and channel. Returns the number of rows queued. */
+/** Queues one email per broker recipient. Returns the number of rows queued. */
 export async function queueBrokerMessage(
   tx: Db | Tx,
   template: BrokerTemplate,
   payload: Record<string, unknown>,
 ): Promise<number> {
-  const rows = await tx
+  const [row] = await tx
     .select()
     .from(siteSettings)
-    .where(inArray(siteSettings.key, Object.values(BROKER_RECIPIENT_SETTINGS)));
-  const recipients = (key: string) => {
-    const value = rows.find((row) => row.key === key)?.value;
-    return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
-  };
-  const values = [
-    ...recipients(BROKER_RECIPIENT_SETTINGS.email).map((recipient) => ({
-      channel: "email" as const,
-      recipient,
-    })),
-    ...recipients(BROKER_RECIPIENT_SETTINGS.telegram).map((recipient) => ({
-      channel: "telegram" as const,
-      recipient,
-    })),
-  ].map((row) => ({ ...row, template, payload }));
+    .where(eq(siteSettings.key, BROKER_EMAILS_SETTING));
+  const recipients = Array.isArray(row?.value)
+    ? row.value.filter((v): v is string => typeof v === "string")
+    : [];
+  const values = recipients.map((recipient) => ({
+    channel: "email" as const,
+    recipient,
+    template,
+    payload,
+  }));
   if (values.length > 0) await tx.insert(notifications).values(values);
   return values.length;
 }

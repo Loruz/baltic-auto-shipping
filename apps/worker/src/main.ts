@@ -9,6 +9,7 @@ import { FakePaymentProvider, storeStripeEvent } from "@bas/billing";
 import { createBiddingProvider } from "@bas/bidmanager";
 import { parseServerEnv } from "@bas/config/env";
 import { createDb } from "@bas/db";
+import { createEmailSender } from "@bas/notifications";
 import { Queue, Worker } from "bullmq";
 import { Redis } from "ioredis";
 import pino from "pino";
@@ -90,6 +91,10 @@ const ctx = {
           emit: (event) => storeStripeEvent(database.db, event),
         })
       : null,
+  outbox: {
+    email: createEmailSender(env),
+    siteUrl: env.BETTER_AUTH_URL,
+  },
   biddingProvider: createBiddingProvider(env.BIDDING_PROVIDER, database.db, {
     apiKey: env.BIDMANAGER_API_KEY,
     baseUrl: env.BIDMANAGER_BASE_URL,

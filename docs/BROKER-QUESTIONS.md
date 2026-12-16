@@ -156,7 +156,7 @@ Answer:
 
 ## 5. Notifications and staff (needed before Milestone 7)
 
-**D5. Alerts.** Default: **email and Telegram** for new deposits, won cars, overdue cars, access requests and system problems. Which email addresses and which Telegram chat or group should receive them?
+**D5. Alerts.** Default: **email** for new deposits, won cars, overdue cars, access requests and system problems. Which email addresses should receive them?
 
 Answer:
 

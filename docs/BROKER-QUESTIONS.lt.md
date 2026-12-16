@@ -159,7 +159,7 @@ Atsakymas:
 
 ## 5. Pranešimai ir darbuotojai (reikia iki 7 etapo)
 
-**D5. Įspėjimai.** Numatyta: **el. paštu ir Telegram** apie naujus užstatus, laimėtus automobilius, vėluojančius mokėjimus, prieigos prašymus ir sistemos problemas. Kokiais el. pašto adresais ir į kurį Telegram pokalbį ar grupę juos siųsti?
+**D5. Įspėjimai.** Numatyta: **el. paštu** apie naujus užstatus, laimėtus automobilius, vėluojančius mokėjimus, prieigos prašymus ir sistemos problemas. Kokiais el. pašto adresais juos siųsti?
 
 Atsakymas:
 

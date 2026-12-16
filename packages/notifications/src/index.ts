@@ -1,5 +1,6 @@
 /**
- * Outbox (plan §4.8). Business code writes `notifications` rows; the `outbox.send` job sends them.
+ * Outbox (plan §4.8). Business code writes `notifications` rows; `sendOutbox` (the `outbox.send`
+ * job) renders and sends them.
  */
 import type { notificationChannel } from "@bas/db/schema";
 
@@ -25,3 +26,5 @@ export type TemplateKey = (typeof TEMPLATES)[number];
 export const RETRY_DELAYS_MS = [60_000, 300_000, 1_800_000, 7_200_000, 21_600_000] as const;
 export * from "./email.ts";
 export * from "./outbox.ts";
+export * from "./send.ts";
+export * from "./templates.ts";

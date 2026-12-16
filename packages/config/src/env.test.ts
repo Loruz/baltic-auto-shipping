@@ -17,7 +17,6 @@ const realProviders = {
   BIDDING_PROVIDER: "bidmanager",
   BIDMANAGER_API_KEY: "test-key",
   EMAIL_TRANSPORT: "resend",
-  TELEGRAM_TRANSPORT: "bot",
 };
 
 describe("parseServerEnv", () => {

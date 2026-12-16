@@ -34,7 +34,7 @@ packages/
   billing/          PaymentProvider (Stripe, fake), deposits ↔ buying power (M2)
   kyc/              KycProvider (Ondato, fake) (M2)
   search/           Postgres catalogue search (M4)
-  notifications/    outbox, templates, email + Telegram senders (M6)
+  notifications/    outbox, templates, email sender, outbox.send job
   i18n/             LT + EN messages
 infra/              compose (dev + prod draft), Dockerfiles, Caddyfile
 docs/               implementation plan, broker questions, Phase 0 research, reviews

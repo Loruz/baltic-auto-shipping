@@ -9,6 +9,7 @@ import { auctionBids, bidmanagerCustomers, lots, wonCars } from "@bas/db/schema"
 import { queueBrokerMessage, queueCustomerMessage } from "@bas/notifications";
 import { and, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import type { BiddingProvider, BmBid, BmInvoice } from "./types.ts";
+import { limitBreakdown } from "./wanted.ts";
 
 /** BidManager's provider names for the auctions our catalogue holds. */
 const CATALOGUE_SOURCES: Record<string, "copart" | "iaai"> = { COPART: "copart", IAAI: "iaai" };
@@ -209,9 +210,12 @@ async function saveWonCar(
       lotNumber: car!.lotNumber,
       bidUsdCents: car!.bidUsdCents,
       dueAt: car!.dueAt?.toISOString() ?? null,
+      // Our lot page exists only for catalogue lots (plan §4.8: "the lot link, if any").
+      lotSource: car!.lotId === null ? null : CATALOGUE_SOURCES[car!.provider.toUpperCase()],
     };
     await queueCustomerMessage(tx, userId, "customer.car_won", message);
-    await queueBrokerMessage(tx, "broker.car_won", { ...message, userId });
+    const { availableUsdCents } = await limitBreakdown(tx, userId);
+    await queueBrokerMessage(tx, "broker.car_won", { ...message, userId, availableUsdCents });
     return "newWins";
   }
 
