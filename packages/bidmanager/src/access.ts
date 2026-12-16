@@ -14,10 +14,7 @@ const OPEN: AccessRequestStatus[] = ["new", "in_progress"];
 export class AccessRequestError extends Error {
   constructor(
     readonly code:
-      | "REQUEST_NOT_OPEN"
-      | "NO_BIDMANAGER_CUSTOMER"
-      | "AUCTION_REQUIRED"
-      | "ACCOUNT_NOT_ALLOWED",
+      "REQUEST_NOT_OPEN" | "NO_BIDMANAGER_CUSTOMER" | "AUCTION_REQUIRED" | "ACCOUNT_NOT_ALLOWED",
   ) {
     super(code);
     this.name = "AccessRequestError";

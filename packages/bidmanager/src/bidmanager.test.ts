@@ -434,7 +434,10 @@ describe.skipIf(!baseUrl)("BidManager integration against Postgres", () => {
     await expect(decline).rejects.toSatisfy(
       (error) => error instanceof AccessRequestError && error.code === "REQUEST_NOT_OPEN",
     );
-    const [request] = await db.select().from(accessRequests).where(eq(accessRequests.id, requestId));
+    const [request] = await db
+      .select()
+      .from(accessRequests)
+      .where(eq(accessRequests.id, requestId));
     expect(request).toMatchObject({ status: "granted", grantedAccountId: "fake-copart-usa" });
   });
 });

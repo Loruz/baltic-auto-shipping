@@ -31,7 +31,8 @@ const ERRORS: Record<string, string> = {
   NO_BIDMANAGER_CUSTOMER:
     "The customer has no BidManager account yet (no paid deposit). Grant access after their first deposit.",
   ACCOUNT_REQUIRED: "Pick the BidManager auction account to assign.",
-  ACCOUNT_NOT_ALLOWED: "Only US auction accounts can be assigned. Canadian accounts are not offered yet.",
+  ACCOUNT_NOT_ALLOWED:
+    "Only US auction accounts can be assigned. Canadian accounts are not offered yet.",
 };
 
 const DONE: Record<string, string> = {
