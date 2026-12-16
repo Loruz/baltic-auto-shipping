@@ -234,16 +234,27 @@ export async function openCommitments(
  * (billing's `CommitmentsFor`). Every customer's bids are read first, then the broker's invoices
  * once: an auction that ends between the two reads is then caught either as an active bid or as a
  * won car. (A win with no invoice yet still isn't seen: plan §4.6 counts Active bids only.)
+ * A customer whose bids can't be read gets the `Error` instead, and the others still get their
+ * commitments. Only a failed invoice read throws, since every customer's won cars need it.
  */
 export async function freshCommitments(
   db: Db,
   provider: BiddingProvider,
   userIds: string[],
-): Promise<Map<string, OpenCommitments>> {
-  for (const userId of userIds) await pollCustomerBids(db, provider, userId);
+): Promise<Map<string, OpenCommitments | Error>> {
+  const result = new Map<string, OpenCommitments | Error>();
+  const polled: string[] = [];
+  for (const userId of userIds) {
+    try {
+      await pollCustomerBids(db, provider, userId);
+      polled.push(userId);
+    } catch (error) {
+      result.set(userId, error instanceof Error ? error : new Error(String(error)));
+    }
+  }
+  if (polled.length === 0) return result;
   await pollInvoices(db, provider);
-  const result = new Map<string, OpenCommitments>();
-  for (const userId of userIds) result.set(userId, await openCommitments(db, userId));
+  for (const userId of polled) result.set(userId, await openCommitments(db, userId));
   return result;
 }
 

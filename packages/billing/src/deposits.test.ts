@@ -149,9 +149,15 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
    * the active bids a test sets per customer in `activeBids`.
    */
   const activeBids = new Map<string, number>();
+  /** Customers whose bids BidManager can't return. */
+  const unreadable = new Set<string>();
   const commitmentsFor = async (userIds: string[]) => {
-    const result = new Map<string, OpenCommitments>();
+    const result = new Map<string, OpenCommitments | Error>();
     for (const userId of userIds) {
+      if (unreadable.has(userId)) {
+        result.set(userId, new Error("BidManager customer not found"));
+        continue;
+      }
       const cars = await db
         .select({ id: wonCars.id })
         .from(wonCars)
@@ -547,6 +553,30 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
     }
     // Once their bids are gone the held ones go out, at most 10 a run.
     expect((await sendRefunds()).sent).toBe(10);
+    expect((await sendRefunds()).sent).toBe(1);
+  });
+
+  it("a customer whose bids can't be read holds back only their own refund", async () => {
+    const broken = await customer();
+    const brokenDeposit = await payByCard(broken);
+    await reserveRefund(db, refundAction(brokenDeposit.id, broken));
+    await confirmBidManager(broken);
+    const healthy = await customer();
+    const healthyDeposit = await payByCard(healthy);
+    await reserveRefund(db, refundAction(healthyDeposit.id, healthy));
+    await confirmBidManager(healthy);
+    unreadable.add(broken);
+    try {
+      const run = await sendRefunds();
+      expect(run.sent).toBe(1);
+      expect(run.failed).toEqual([
+        { idempotencyKey: expect.any(String), error: "BidManager customer not found" },
+      ]);
+      expect(await depositRow(healthyDeposit.id)).toMatchObject({ status: "closed" });
+      expect(await depositRow(brokenDeposit.id)).not.toMatchObject({ status: "closed" });
+    } finally {
+      unreadable.delete(broken);
+    }
     expect((await sendRefunds()).sent).toBe(1);
   });
 

@@ -290,8 +290,11 @@ async function refundHoldNow(
   );
   if (!waiting) return null;
   try {
-    const fresh = await freshCommitments(db, getBiddingProvider(), [deposit.userId]);
-    return await refundHold(db, deposit.userId, fresh.get(deposit.userId)!);
+    const fresh = (await freshCommitments(db, getBiddingProvider(), [deposit.userId])).get(
+      deposit.userId,
+    );
+    if (!fresh || fresh instanceof Error) throw fresh ?? new Error("No commitments read");
+    return await refundHold(db, deposit.userId, fresh);
   } catch (error) {
     console.error("reading bids from BidManager failed", error);
     return "BIDMANAGER_UNREACHABLE";

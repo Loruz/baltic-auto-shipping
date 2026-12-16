@@ -245,6 +245,35 @@ describe.skipIf(!baseUrl)("BidManager integration against Postgres", () => {
     });
   });
 
+  it("fresh commitments keep each customer's result when one customer's bids can't be read", async () => {
+    const broken = await customerWithLimit();
+    const healthy = await customerWithLimit();
+    await push();
+    const brokenId = (await row(broken)).externalId!;
+    const healthyId = (await row(healthy)).externalId!;
+    await fakePlaceBid(db, {
+      customerId: healthyId,
+      provider: "IAAI",
+      lotNumber: "7777",
+      amountUsd: 2_000,
+    });
+    const real = provider.listCustomerBids.bind(provider);
+    const list = vi
+      .spyOn(provider, "listCustomerBids")
+      .mockImplementation((customerId, page) =>
+        customerId === brokenId
+          ? Promise.reject(new Error("customer not found"))
+          : real(customerId, page),
+      );
+    try {
+      const result = await freshCommitments(db, provider, [broken, healthy]);
+      expect(result.get(broken)).toEqual(new Error("customer not found"));
+      expect(result.get(healthy)).toEqual({ unsettledWonCars: 0, activeBidsUsdCents: 200_000 });
+    } finally {
+      list.mockRestore();
+    }
+  });
+
   it("a suspension reaches BidManager even while assigning the accounts keeps failing", async () => {
     const userId = await customerWithLimit();
     const assign = vi.spyOn(provider, "assignAccount").mockRejectedValue(new Error("timeout"));

@@ -45,10 +45,12 @@ export interface OpenCommitments {
 
 /**
  * Reads open commitments fresh for these customers (from @bas/bidmanager's `freshCommitments`:
- * their bids, then the broker's invoices, re-read from BidManager). The worker and the web app pass
- * it in, so billing doesn't depend on the BidManager package.
+ * their bids, then the broker's invoices, re-read from BidManager). Each customer gets their
+ * commitments, or the `Error` that stopped their bids being read, so one customer's failure holds
+ * back only their refunds. It throws only when something every customer needs fails. The worker
+ * and the web app pass it in, so billing doesn't depend on the BidManager package.
  */
-export type CommitmentsFor = (userIds: string[]) => Promise<Map<string, OpenCommitments>>;
+export type CommitmentsFor = (userIds: string[]) => Promise<Map<string, OpenCommitments | Error>>;
 
 export interface LimitAndPendingRefunds {
   grantedUsdCents: number;
@@ -222,24 +224,25 @@ export async function sendConfirmedRefunds(
   const held: { idempotencyKey: string; reason: string }[] = [];
   const failed: { idempotencyKey: string; error: string }[] = [];
   const toCheck = [...new Set(due.filter((r) => !r.sentAt).map((r) => r.userId))];
-  let commitments = new Map<string, OpenCommitments>();
+  let commitments = new Map<string, OpenCommitments | Error>();
   if (toCheck.length > 0) {
     try {
       commitments = await commitmentsFor(toCheck);
     } catch (error) {
-      // Without fresh commitments no new send starts; retries of started sends still go ahead.
-      const message = error instanceof Error ? error.message : String(error);
-      for (const row of due.filter((r) => !r.sentAt)) {
-        failed.push({ idempotencyKey: row.idempotencyKey, error: message });
-      }
+      // Nothing could be read: no new send starts; retries of started sends still go ahead.
+      const shared = error instanceof Error ? error : new Error(String(error));
+      commitments = new Map(toCheck.map((userId) => [userId, shared]));
     }
   }
   for (const { idempotencyKey, sentAt, userId } of due) {
     if (sent >= limit) break;
     try {
       if (!sentAt) {
-        const fresh = commitments.get(userId);
-        if (!fresh) continue; // reading commitments failed; recorded above
+        const fresh = commitments.get(userId) ?? new Error(`No commitments read for ${userId}`);
+        if (fresh instanceof Error) {
+          failed.push({ idempotencyKey, error: fresh.message });
+          continue;
+        }
         const reason = await refundHold(db, userId, fresh);
         if (reason) {
           held.push({ idempotencyKey, reason });
