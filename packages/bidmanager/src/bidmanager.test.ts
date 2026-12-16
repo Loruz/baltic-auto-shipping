@@ -141,7 +141,7 @@ describe.skipIf(!baseUrl)("BidManager integration against Postgres", () => {
     // The retry is due after the backoff; it must reuse the customer created before the crash.
     await db
       .update(bidmanagerCustomers)
-      .set({ nextAttemptAt: new Date() })
+      .set({ nextAttemptAt: sql`now()` })
       .where(eq(bidmanagerCustomers.userId, userId));
     await push();
     const created = await db
@@ -163,7 +163,7 @@ describe.skipIf(!baseUrl)("BidManager integration against Postgres", () => {
     await setSuspended(db, { userId, suspended: true, reason: "chargeback", staffUserId: userId });
     await db
       .update(bidmanagerCustomers)
-      .set({ nextAttemptAt: new Date() })
+      .set({ nextAttemptAt: sql`now()` })
       .where(eq(bidmanagerCustomers.userId, userId));
     await push();
     expect((await row(userId)).externalId).not.toBeNull();

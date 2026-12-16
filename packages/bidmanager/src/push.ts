@@ -23,11 +23,15 @@ export interface PushResult {
   failed: { userId: string; error: string }[];
 }
 
-/** Pushes every customer whose wanted state is ahead of what BidManager confirmed. */
+/**
+ * Pushes every customer whose wanted state is ahead of what BidManager confirmed. "Due" uses the
+ * database clock, the same clock that sets `next_attempt_at`: the app's clock can be behind it
+ * (or cut to milliseconds), which would skip a change made a moment ago.
+ */
 export async function pushBiddingAccounts(
   db: Db,
   provider: BiddingProvider,
-  { limit = 50, now = new Date() } = {},
+  { limit = 50 } = {},
 ): Promise<PushResult> {
   const due = await db
     .select({ userId: bidmanagerCustomers.userId })
@@ -35,7 +39,7 @@ export async function pushBiddingAccounts(
     .where(
       and(
         lt(bidmanagerCustomers.pushedVersion, bidmanagerCustomers.wantedVersion),
-        lte(bidmanagerCustomers.nextAttemptAt, now),
+        lte(bidmanagerCustomers.nextAttemptAt, sql`now()`),
       ),
     )
     .orderBy(asc(bidmanagerCustomers.nextAttemptAt))
@@ -47,7 +51,7 @@ export async function pushBiddingAccounts(
       if (await pushOne(db, provider, userId)) result.pushed += 1;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      await recordFailure(db, userId, message, now);
+      await recordFailure(db, userId, message);
       result.failed.push({ userId, error: message });
     }
   }
@@ -175,7 +179,7 @@ async function accountsToAssign(tx: Tx, provider: BiddingProvider): Promise<stri
     .filter((id) => configured.length === 0 || configured.includes(id));
 }
 
-async function recordFailure(db: Db, userId: string, error: string, now: Date) {
+async function recordFailure(db: Db, userId: string, error: string) {
   const [row] = await db
     .select({ attempts: bidmanagerCustomers.attempts })
     .from(bidmanagerCustomers)
@@ -186,7 +190,7 @@ async function recordFailure(db: Db, userId: string, error: string, now: Date) {
     .set({
       attempts,
       lastError: error.slice(0, 1000),
-      nextAttemptAt: new Date(now.getTime() + backoffAfter(attempts)),
+      nextAttemptAt: sql`now() + ${backoffAfter(attempts)} * interval '1 millisecond'`,
       updatedAt: sql`now()`,
     })
     .where(eq(bidmanagerCustomers.userId, userId));
