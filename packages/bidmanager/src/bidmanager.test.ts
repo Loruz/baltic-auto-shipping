@@ -14,7 +14,7 @@ import {
   wonCars,
 } from "@bas/db/schema";
 import { openScratchDatabase } from "@bas/db/testing";
-import { BROKER_RECIPIENT_SETTINGS } from "@bas/notifications";
+import { BROKER_EMAILS_SETTING } from "@bas/notifications";
 import { and, eq, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -56,7 +56,7 @@ describe.skipIf(!baseUrl)("BidManager integration against Postgres", () => {
     provider = new FakeBiddingProvider(db);
     await db
       .insert(siteSettings)
-      .values({ key: BROKER_RECIPIENT_SETTINGS.email, value: ["broker@demo.invalid"] });
+      .values({ key: BROKER_EMAILS_SETTING, value: ["broker@demo.invalid"] });
   });
 
   afterAll(async () => {
@@ -362,6 +362,19 @@ describe.skipIf(!baseUrl)("BidManager integration against Postgres", () => {
     expect((await pollInvoices(db, provider)).newWins).toBe(0);
     expect(await messages(userId, "customer.car_won")).toHaveLength(1);
     expect((await limitBreakdown(db, userId)).availableUsdCents).toBe(1_000_000 - 340_000);
+    // The broker hears the limit left after the win; the lot isn't in our catalogue, so no link.
+    const brokerWins = await db
+      .select()
+      .from(notifications)
+      .where(
+        and(
+          eq(notifications.template, "broker.car_won"),
+          sql`${notifications.payload}->>'userId' = ${userId}`,
+        ),
+      );
+    expect(brokerWins.map((r) => r.payload)).toEqual([
+      expect.objectContaining({ availableUsdCents: 1_000_000 - 340_000, lotSource: null }),
+    ]);
     await push();
     expect((await remote(userId)).bidLimits).toMatchObject({ perLotAmountLimit: 6_600 });
 

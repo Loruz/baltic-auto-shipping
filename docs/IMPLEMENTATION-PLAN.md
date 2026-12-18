@@ -132,7 +132,6 @@ v3 replaces decisions B1, B2, B4, B5, B8, B11, B12, B13 and B14 of v2.5 with C1�
 | KYC | **Ondato** (provisional, D6) behind a `KycProvider` interface |
 | VAT numbers | The EU VIES service, to check company VAT numbers |
 | Email | Resend + React Email |
-| Telegram | Telegram Bot API, used only for broker alerts |
 | Edge | Cloudflare (DNS, WAF, Turnstile, caching). Images are loaded straight from the auction's image servers; nothing is stored (B15) |
 | Monitoring | Sentry (errors), Better Stack (external uptime checks plus a heartbeat ping from the worker), pino logs |
 | Tests | Vitest + Testcontainers (Postgres 17) for database and logic tests, Playwright for end-to-end flows |
@@ -157,7 +156,7 @@ repo/
 │  │                  bid and invoice polling, deep links  (replaces packages/bidding)
 │  ├─ kyc/            KycProvider interface, Ondato adapter
 │  ├─ search/         Postgres query builder (filters → SQL), facet counts
-│  ├─ notifications/  outbox writer, templates, email and Telegram senders
+│  ├─ notifications/  outbox writer, templates, email sender
 │  ├─ i18n/           LT + EN messages
 │  └─ config/         tsconfig, eslint, env schema
 └─ infra/             compose.yml (dev), compose.prod.yml, Caddyfile, backup scripts, runbooks
@@ -316,7 +315,7 @@ These changes bump `wanted_version`: a limit entry, a refund reservation created
 **Deep links** (formats received 2026-12-11, stored as templates in `site_settings`):
 - **Sign-in:** `https://bidmanager.io/app/login/{code}`. It opens the BidManager app and signs the customer in, or opens the app's download page if the app isn't installed. The code is URL-encoded.
 - **Lot:** `https://bidmanager.io/app/lot/{provider}/USA/{lotNumber}`, for example `https://bidmanager.io/app/lot/COPART/USA/73743486`. `{provider}` is BidManager's upper-case provider name (`COPART`, `IAAI`). The region is always `USA` (C12). The IAAI form is checked in the M6 trial.
-- **Account page:** an "Open BidManager" button (sign-in link) and the code itself behind a "Show code" control, for typing by hand. The code is never sent by email or Telegram.
+- **Account page:** an "Open BidManager" button (sign-in link) and the code itself behind a "Show code" control, for typing by hand. The code is never sent by email.
 - **Lot page:** a customer with confirmed BidManager access sees "Bid in BidManager" (lot link). Anyone else sees "Get a bidding plan", which leads to §4.2–4.3. A lot with no sale date, or one that has ended, shows no bid button.
 
 **Reading results back.** BidManager has no webhooks, so two jobs poll it (queue `bidmanager`, concurrency 1, every `bidmanager.poll_interval_s`, default 300 s):
@@ -462,7 +461,7 @@ Broker messages go to the recipients set in `site_settings`. A won-car message i
 - `bidmanager.poll_interval_s` = 300
 - `bidmanager.deeplink_signin_template` = `https://bidmanager.io/app/login/{code}`
 - `bidmanager.deeplink_lot_template` = `https://bidmanager.io/app/lot/{provider}/USA/{lotNumber}`
-- `broker.alert_emails` = [], `broker.telegram_chat_ids` = []
+- `broker.alert_emails` = []
 - `sync.changes_interval_s` = 900, `sync.refresh_requests_per_run` = 25, `sync.refresh_max_age_h` = 24 / 168
 - `provider.monthly_request_quota` = (from the apibara plan bought)
 - `terms.current_version` = "draft" until the real terms are published
@@ -507,14 +506,14 @@ The v2.5 keys `bidding.cutoff_minutes`, `bidding.takeover_step_usd_cents` and `b
 - Postgres and Redis are never published. **Tools reachable only through an SSH tunnel:** psql, drizzle-kit studio, redis-cli.
 
 **Secrets:** a `.env` file owned by root, mode 600, never in git. Required variables:
-- `APP_ENV` (`production` | `staging` | `demo` | `development`), `LOT_PROVIDER`, `KYC_PROVIDER`, `PAYMENT_PROVIDER`, `BIDDING_PROVIDER`, `VIES_PROVIDER`, `EMAIL_TRANSPORT`, `TELEGRAM_TRANSPORT` (production values: `apibara`, `ondato`, `stripe`, `bidmanager`, `vies`, `resend`, `bot`; see "Local and demo environment")
+- `APP_ENV` (`production` | `staging` | `demo` | `development`), `LOT_PROVIDER`, `KYC_PROVIDER`, `PAYMENT_PROVIDER`, `BIDDING_PROVIDER`, `VIES_PROVIDER`, `EMAIL_TRANSPORT` (production values: `apibara`, `ondato`, `stripe`, `bidmanager`, `vies`, `resend`; see "Local and demo environment")
 - `DATABASE_URL`, `REDIS_URL`
 - `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`
 - `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`
 - `APIBARA_API_KEY`, `APIBARA_BASE_URL`
 - `BIDMANAGER_API_KEY`, `BIDMANAGER_BASE_URL` (the key is server-side only; it can read the broker's account holders' personal data)
 - `ONDATO_CLIENT_ID`, `ONDATO_CLIENT_SECRET`, `ONDATO_WEBHOOK_SECRET`
-- `RESEND_API_KEY`, `EMAIL_FROM`, `TELEGRAM_BOT_TOKEN`
+- `RESEND_API_KEY`, `EMAIL_FROM`
 - `TURNSTILE_SECRET_KEY`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`
 - `SENTRY_DSN`, `BETTERSTACK_HEARTBEAT_URL`
 - `BACKUP_STORAGEBOX_*`, `BACKUP_AGE_RECIPIENT`
@@ -536,7 +535,6 @@ The whole platform runs on one laptop from the same images as production. It ser
 | KYC | `KYC_PROVIDER=fake`: "Approve" and "Decline" buttons, writing the same `kyc_checks` rows and webhook path as Ondato. It also returns a fake name and address, to show the prefilled invoice details. |
 | VAT numbers | `VIES_PROVIDER=fake`: numbers ending in an even digit are valid. |
 | Email | SMTP to Mailpit (`EMAIL_TRANSPORT=smtp`). |
-| Telegram | **Default: `TELEGRAM_TRANSPORT=log`**: messages go to the worker log and the /admin outbox view. |
 | Google sign-in | `http://localhost:3000` added as an allowed redirect URI on a dev OAuth client. |
 | Turnstile | Cloudflare's published test keys, which always pass. |
 | Sentry, Better Stack, backups | Off (variables left empty). |
@@ -558,9 +556,9 @@ The whole platform runs on one laptop from the same images as production. It ser
 
 With these, the full cycle (sign up → ID check → invoice details → terms → deposit → BidManager ready → open a lot in BidManager → bid → win → car shows on our site → settled → refund through support) takes about 10 minutes to show.
 
-**Fully offline setup:** `LOT_PROVIDER=fixtures`, `KYC_PROVIDER=fake`, `PAYMENT_PROVIDER=fake`, `BIDDING_PROVIDER=fake`, `VIES_PROVIDER=fake`, `EMAIL_TRANSPORT=smtp`, `TELEGRAM_TRANSPORT=log` and the Turnstile test keys. This is the default in `.env.example`.
+**Fully offline setup:** `LOT_PROVIDER=fixtures`, `KYC_PROVIDER=fake`, `PAYMENT_PROVIDER=fake`, `BIDDING_PROVIDER=fake`, `VIES_PROVIDER=fake`, `EMAIL_TRANSPORT=smtp` and the Turnstile test keys. This is the default in `.env.example`.
 
-**Safety:** every fake provider, the Telegram log transport and the demo tools refuse to start when `APP_ENV=production`, and CI checks that the production image has `APP_ENV=production`. Demo data is tagged (`users.email` on the `@demo.invalid` domain, lots from the fixtures source) so a reset never touches real rows.
+**Safety:** every fake provider, the SMTP email transport and the demo tools refuse to start when `APP_ENV=production`, and CI checks that the production image has `APP_ENV=production`. Demo data is tagged (`users.email` on the `@demo.invalid` domain, lots from the fixtures source) so a reset never touches real rows.
 
 ---
 
@@ -639,7 +637,8 @@ Remaining work after M5: about **8–9 weeks** for one developer.
 - A Stripe payment for other-auction access fees, if such requests become common.
 - Canadian auctions, once BidManager confirms the currency of its limits.
 - Invoices generated by the platform, if the broker wants them.
-- Saved-search alerts (email and Telegram).
+- Saved-search alerts (email).
+- Broker alerts by Telegram as well as email (removed from the MVP in December 2026).
 - Sold-price pages for SEO, and "similar cars sold for…".
 - Vehicle history reports, a referral programme.
 - Storing photos (R2), if expired links become a real problem (B15).
@@ -701,7 +700,7 @@ The schema lives in `packages/db/schema.ts`. v3 changes it as follows. Until the
 | **E8** | Invoice fields and export format | Broker's accountant | The §4.2 fields; CSV export | M8 |
 | **E9** | Bidding terms text | Broker | Placeholder text in the demo | Launch |
 | D4 | Which rates does the broker not have yet, and what format are the spreadsheets in? | Broker | Missing rates show "price on request" | M5 |
-| D5 | Broker alert recipients and channels | Broker | Email **and** Telegram, recipients set in Settings | M7 |
+| D5 | Broker alert recipients | Broker | Email only (Telegram moved to Phase 2), recipients set in Settings | M7 |
 | D6 | Ondato or Veriff? | Developer | Ondato | M2′ |
 | D9 | Languages at launch | Broker | LT + EN | M1 |
 | D11 | Phone (SMS) verification on top of KYC? | Broker | No. The phone number is collected but not verified. | M2′ |
@@ -732,7 +731,7 @@ The build doesn't wait for the open items. Each one has a default. When an answe
 | Customs | 10% duty, import VAT 21% (`tax_rates.csv`) | Admin data |
 | Export port | Cheapest port for the yard; the customer can pick another on the lot page | Code |
 | Delivery | Klaipėda port only, "30–50 days" | Text, admin data |
-| D5 broker alerts | Email (Mailpit locally) + Telegram (logged locally) | Setting |
+| D5 broker alerts | Email (Mailpit locally) | Setting |
 | Staff | Any number of `support` and `admin` logins, each with TOTP | Admin data |
 | D9 languages | LT + EN | Code (translation files) |
 | D11 phone | Collected, not verified by SMS | Code |

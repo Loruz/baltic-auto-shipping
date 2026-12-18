@@ -23,7 +23,6 @@ export const serverEnvSchema = z
     /** Customers' bidding accounts (plan §4.4): the BidManager API, or the offline stand-in. */
     BIDDING_PROVIDER: z.enum(["bidmanager", "fake"]).default("fake"),
     EMAIL_TRANSPORT: z.enum(["resend", "smtp"]).default("smtp"),
-    TELEGRAM_TRANSPORT: z.enum(["bot", "log"]).default("log"),
 
     DATABASE_URL: z.url(),
     REDIS_URL: z.url(),
@@ -50,7 +49,6 @@ export const serverEnvSchema = z
     ONDATO_WEBHOOK_SECRET: optional,
     RESEND_API_KEY: optional,
     EMAIL_FROM: optional,
-    TELEGRAM_BOT_TOKEN: optional,
     TURNSTILE_SECRET_KEY: optional,
     SENTRY_DSN: optional,
     BETTERSTACK_HEARTBEAT_URL: optional,
@@ -79,7 +77,6 @@ export const serverEnvSchema = z
       ["VIES_PROVIDER", "fake"],
       ["BIDDING_PROVIDER", "fake"],
       ["EMAIL_TRANSPORT", "smtp"],
-      ["TELEGRAM_TRANSPORT", "log"],
     ];
     for (const [key, standIn] of standIns) {
       if (env[key] === standIn) {

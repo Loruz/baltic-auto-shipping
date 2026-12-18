@@ -40,6 +40,8 @@ export const SCHEDULES: Schedule[] = [
   { queue: "bidmanager", job: "bidmanager.invoices", everyMs: 5 * MIN },
   // Plan §4.5: a won car's invoice past its due date alerts the broker once.
   { queue: "maintenance", job: "won_cars.overdue", everyMs: 15 * MIN },
-  // Next: sync.soon (1 min) for lots customers bid on that sell within 24 h; outbox.send (10 s).
+  // Plan §4.8: queued emails go out within 10 s.
+  { queue: "critical", job: "outbox.send", everyMs: 10_000 },
+  // Next: sync.soon (1 min) for lots customers bid on that sell within 24 h.
   // M9: { queue: "maintenance", job: "alerts.check", everyMs: 5 * MIN }
 ];

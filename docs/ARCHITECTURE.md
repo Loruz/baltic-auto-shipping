@@ -41,7 +41,6 @@ Locally, everything runs offline (plan §6):
 | `VIES_PROVIDER` | `VatChecker` (`@bas/customers`) | `vies` | `fake` (even last digit = valid) |
 | `BIDDING_PROVIDER` | `BiddingProvider` (`@bas/bidmanager`) | `bidmanager` | `fake` (tables `fake_bm_*`, app at `/fake/bidmanager`) |
 | `EMAIL_TRANSPORT` | `@bas/notifications` | `resend` | `smtp` → Mailpit |
-| `TELEGRAM_TRANSPORT` | `@bas/notifications` | `bot` | `log` |
 
 `parseServerEnv()` (`@bas/config/env`) refuses to start with any stand-in when `APP_ENV=production`.
 

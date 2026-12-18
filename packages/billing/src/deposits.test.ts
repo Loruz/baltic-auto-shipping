@@ -21,7 +21,7 @@ import {
   wonCars,
 } from "@bas/db/schema";
 import { openScratchDatabase } from "@bas/db/testing";
-import { BROKER_RECIPIENT_SETTINGS } from "@bas/notifications";
+import { BROKER_EMAILS_SETTING } from "@bas/notifications";
 import { and, eq, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import type Stripe from "stripe";
@@ -75,7 +75,7 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
     });
     for (const plan of await db.select().from(plans)) planIds[plan.code] = plan.id;
     await db.insert(siteSettings).values({
-      key: BROKER_RECIPIENT_SETTINGS.email,
+      key: BROKER_EMAILS_SETTING,
       value: ["broker@demo.invalid"],
     });
     await seedEcbRate(db);

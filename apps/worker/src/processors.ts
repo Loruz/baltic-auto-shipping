@@ -9,6 +9,7 @@ import {
 } from "@bas/bidmanager";
 import { processStripeEvents, sendConfirmedRefunds, type PaymentProvider } from "@bas/billing";
 import type { Db } from "@bas/db";
+import { sendOutbox, type OutboxSenders } from "@bas/notifications";
 import { fetchEcbRate } from "@bas/pricing/server";
 import type { Job } from "bullmq";
 import type { Logger } from "pino";
@@ -28,6 +29,8 @@ export interface JobContext {
   biddingProvider: BiddingProvider;
   /** PAYMENT_PROVIDER, for refunds; null until the Stripe adapter exists. */
   paymentProvider: PaymentProvider | null;
+  /** EMAIL_TRANSPORT, for the outbox (plan §4.8). */
+  outbox: OutboxSenders;
 }
 
 type Processor = (job: Job, ctx: JobContext) => Promise<void>;
@@ -92,6 +95,12 @@ const processors: Record<string, Processor> = {
   async "won_cars.overdue"(_job, { log, db }) {
     const alerted = await alertOverdueWonCars(db);
     if (alerted > 0) log.info({ alerted }, "won_cars.overdue");
+  },
+  async "outbox.send"(_job, { log, db, outbox }) {
+    const run = await sendOutbox(db, outbox);
+    if (run.sent + run.retried + run.unstuck > 0)
+      log.info({ ...run, failed: run.failed.length }, "outbox.send");
+    for (const failure of run.failed) log.error(failure, "notification failed for good");
   },
   async "sync.results"(_job, { log, db, lotProvider }) {
     const run = await syncResults(db, lotProvider());

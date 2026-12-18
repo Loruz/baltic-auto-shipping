@@ -140,7 +140,7 @@ export const actorType = pgEnum("actor_type", [
   "stripe",
 ]);
 
-export const notificationChannel = pgEnum("notification_channel", ["email", "telegram"]);
+export const notificationChannel = pgEnum("notification_channel", ["email"]);
 export const notificationStatus = pgEnum("notification_status", [
   "queued",
   "sending",
@@ -1107,7 +1107,7 @@ export const savedSearches = pgTable(
 
 /**
  * Transactional outbox: rows are inserted in the SAME transaction as the bid/deposit
- * change, then the worker delivers them (email / Telegram) with retries.
+ * change, then the worker delivers them (email) with retries.
  * Broker bid alerts (B8) go through here.
  */
 export const notifications = pgTable(
@@ -1115,7 +1115,7 @@ export const notifications = pgTable(
   {
     id: id(),
     channel: notificationChannel("channel").notNull(),
-    recipient: text("recipient").notNull(), // email address or Telegram chat id
+    recipient: text("recipient").notNull(), // email address
     userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
     template: text("template").notNull(), // 'broker.deposit_succeeded', 'customer.car_won', …
     payload: jsonb("payload").notNull(),

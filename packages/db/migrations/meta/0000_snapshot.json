@@ -5321,8 +5321,7 @@
       "name": "notification_channel",
       "schema": "public",
       "values": [
-        "email",
-        "telegram"
+        "email"
       ]
     },
     "public.notification_status": {
