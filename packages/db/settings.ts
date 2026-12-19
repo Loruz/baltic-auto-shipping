@@ -15,15 +15,14 @@ export const SETTING_DEFAULTS = {
   "deposit.custom_min_usd": 2000,
   "deposit.custom_max_usd": 100000,
   "deposit.custom_step_usd": 500,
-  /** Cars at once for a customer whose limit is below every preset; null = no cap. */
-  "limits.default_active_lots_count": null as number | null,
   /** The bidding terms version customers must accept before a deposit (plan §4.2 step 5). */
   "terms.current_version": "draft",
   /**
-   * While true, won cars that aren't settled reduce the limit sent to BidManager. Turn it off only
-   * if BidManager confirms its own "active lots" count includes won but unpaid cars (plan §10 E2).
+   * While true, won cars that aren't settled reduce the limit sent to BidManager. Off: BidManager
+   * already holds a won lot against the limit until its invoice is paid (plan §10 E2, answered
+   * 2026-12-18), so subtracting it here too would count the car twice.
    */
-  "limits.subtract_unsettled_wins": true,
+  "limits.subtract_unsettled_wins": false,
   /** BidManager auction account IDs every new customer gets; empty = every US account (C12). */
   "bidmanager.account_ids": [] as string[],
   /** Deep links (plan §4.4): `{code}`, and `{provider}` + `{lotNumber}`. */
@@ -45,17 +44,14 @@ type Widen<T> = T extends number
 export type SettingValue<K extends SettingKey> = Widen<(typeof SETTING_DEFAULTS)[K]>;
 export type Settings<K extends SettingKey> = { [P in K]: SettingValue<P> };
 
-/** Number keys that may also be set to null ("no cap"). */
-const NULLABLE_NUMBERS: ReadonlySet<SettingKey> = new Set(["limits.default_active_lots_count"]);
-
 /** A stored value counts only if it has the default's type. */
 function accepts(key: SettingKey, value: unknown): boolean {
-  if (value === null) return NULLABLE_NUMBERS.has(key);
+  if (value === null) return false;
   const fallback = SETTING_DEFAULTS[key];
   if (Array.isArray(fallback)) {
     return Array.isArray(value) && value.every((item) => typeof item === "string");
   }
-  return typeof value === (NULLABLE_NUMBERS.has(key) ? "number" : typeof fallback);
+  return typeof value === typeof fallback;
 }
 
 /** Reads the given keys in one query; each falls back to its default. */

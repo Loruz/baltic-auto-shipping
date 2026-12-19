@@ -16,7 +16,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { bidCarTitle } from "@/lib/catalogue";
 import { formatDate, formatDateTime, formatMoney } from "@/lib/money";
-import { retryBiddingPushAction, setSuspendedAction } from "@/server/admin-actions";
+import {
+  linkBiddingCustomerAction,
+  retryBiddingCreateAction,
+  retryBiddingPushAction,
+  setSuspendedAction,
+} from "@/server/admin-actions";
 import { getDb } from "@/server/db";
 import { requireStaff } from "@/server/session";
 
@@ -90,7 +95,7 @@ export default async function CustomerPage({
           <CardContent className="space-y-4">
             <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2">
               <Fact label="From deposits">{usd(breakdown.limitUsdCents)}</Fact>
-              <Fact label="Unsettled won cars">−{usd(breakdown.unsettledWinsUsdCents)}</Fact>
+              <Fact label="Won cars, invoice unpaid">−{usd(breakdown.unsettledWinsUsdCents)}</Fact>
               <Fact label="Refunds in progress">−{usd(breakdown.pendingRefundsUsdCents)}</Fact>
               <Fact label="Available">
                 <strong className={breakdown.availableUsdCents < 0 ? "text-danger" : ""}>
@@ -111,6 +116,9 @@ export default async function CustomerPage({
                   Retry now
                 </Button>
               </form>
+            )}
+            {staff.role === "admin" && !bidding?.externalId && (
+              <LinkBiddingForm userId={userId} unconfirmed={bidding?.createStartedAt ?? null} />
             )}
           </CardContent>
         </Card>
@@ -255,6 +263,49 @@ function biddingLine(row: Awaited<ReturnType<typeof adminBiddingStatus>>): strin
       ? `in step${row.pushedAt ? ` since ${formatDateTime(row.pushedAt, "en")}` : ""}`
       : `behind (version ${row.pushedVersion} of ${row.wantedVersion})`;
   return `${state} · ${sync}`;
+}
+
+/**
+ * For a customer with no linked BidManager customer: link one by ID or code (one the broker made
+ * by hand before the platform), and, after an unconfirmed create, retry once staff have checked
+ * BidManager has no such customer.
+ */
+function LinkBiddingForm({ userId, unconfirmed }: { userId: string; unconfirmed: Date | null }) {
+  return (
+    <div className="space-y-3 border-t border-line pt-4">
+      {unconfirmed ? (
+        <p className="text-body-s">
+          Creating this customer in BidManager started {formatDateTime(unconfirmed, "en")} but
+          BidManager&apos;s answer never arrived, so it may or may not exist there. Search
+          BidManager for this customer&apos;s name or email. If they are there, link them below. If
+          not, create them again.
+        </p>
+      ) : (
+        <p className="text-body-s text-ink-muted">
+          Already a BidManager customer from before the platform? Link their account so they keep
+          their code. Record their deposit first: with no limit, linking switches the account off.
+        </p>
+      )}
+      <form action={linkBiddingCustomerAction} className="flex flex-wrap items-end gap-2">
+        <input type="hidden" name="userId" value={userId} />
+        <div className="space-y-1">
+          <Label htmlFor="idOrCode">BidManager customer ID or login code</Label>
+          <Input id="idOrCode" name="idOrCode" placeholder="7S2CKX3R" className="w-56" />
+        </div>
+        <Button size="sm" variant="outline">
+          Link
+        </Button>
+      </form>
+      {unconfirmed && (
+        <form action={retryBiddingCreateAction}>
+          <input type="hidden" name="userId" value={userId} />
+          <Button size="sm" variant="outline">
+            Not in BidManager: create again
+          </Button>
+        </form>
+      )}
+    </div>
+  );
 }
 
 /** Plan §4.6 "Suspend / unsuspend": switches the customer off in BidManager. */

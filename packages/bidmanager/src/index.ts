@@ -8,6 +8,7 @@ export * from "./accounts.ts";
 export * from "./factory.ts";
 export * from "./fake.ts";
 export * from "./http.ts";
+export * from "./link.ts";
 export * from "./links.ts";
 export * from "./poll.ts";
 export * from "./push.ts";

@@ -28,8 +28,7 @@ export default async function AdminPlansPage({ searchParams }: PageProps<"/admin
         <p className="text-ink-muted">
           Presets are the limits offered on the plans page. A customer can also type their own
           limit. Deposits already paid keep the limit and price they were paid at, so an edit only
-          changes what new customers see. A preset&apos;s &quot;cars at once&quot; applies to every
-          customer whose limit is at or above it.
+          changes what new customers see.
         </p>
       </div>
       <AdminNotice error={error} />
@@ -102,16 +101,11 @@ function PresetFields({ prefix, preset }: { prefix: string; preset?: AdminPreset
     </div>
   );
   return (
-    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="grid gap-4 sm:grid-cols-3">
       {field("name", "Name", preset?.name, { required: true })}
       {field("limit", "Limit (USD)", preset && toDollars(preset.limitUsdCents), {
         required: true,
         inputMode: "numeric",
-      })}
-      {field("activeLots", "Cars at once", preset?.activeLotsCountLimit ?? undefined, {
-        type: "number",
-        min: 1,
-        placeholder: "No cap",
       })}
       {field("sortOrder", "Order on the plans page", preset?.sortOrder ?? 0, { type: "number" })}
     </div>

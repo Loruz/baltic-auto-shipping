@@ -751,6 +751,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "create_started_at": {
+          "name": "create_started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "accounts_assigned_at": {
+          "name": "accounts_assigned_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "wanted_version": {
           "name": "wanted_version",
           "type": "integer",
@@ -1027,12 +1039,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "active_lots_count_override": {
-          "name": "active_lots_count_override",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
         "broker_notes": {
           "name": "broker_notes",
           "type": "text",
@@ -1059,32 +1065,32 @@
         "customer_profiles_user_id_user_id_fk": {
           "name": "customer_profiles_user_id_user_id_fk",
           "tableFrom": "customer_profiles",
+          "tableTo": "user",
           "columnsFrom": [
             "user_id"
           ],
-          "tableTo": "user",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "customer_profiles_stripe_customer_id_unique": {
           "name": "customer_profiles_stripe_customer_id_unique",
+          "nullsNotDistinct": false,
           "columns": [
             "stripe_customer_id"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
       "checkConstraints": {
         "customer_overrides_chk": {
           "name": "customer_overrides_chk",
-          "value": "(\"customer_profiles\".\"deposit_percent_override\" is null or (\"customer_profiles\".\"deposit_percent_override\" > 0 and \"customer_profiles\".\"deposit_percent_override\" <= 100))\n        and (\"customer_profiles\".\"max_limit_usd_cents_override\" is null or \"customer_profiles\".\"max_limit_usd_cents_override\" > 0)\n        and (\"customer_profiles\".\"active_lots_count_override\" is null or \"customer_profiles\".\"active_lots_count_override\" > 0)"
+          "value": "(\"customer_profiles\".\"deposit_percent_override\" is null or (\"customer_profiles\".\"deposit_percent_override\" > 0 and \"customer_profiles\".\"deposit_percent_override\" <= 100))\n        and (\"customer_profiles\".\"max_limit_usd_cents_override\" is null or \"customer_profiles\".\"max_limit_usd_cents_override\" > 0)"
         }
       },
       "isRLSEnabled": false
@@ -3358,15 +3364,15 @@
           "primaryKey": true,
           "notNull": true,
           "identity": {
+            "type": "always",
             "name": "plans_id_seq",
+            "schema": "public",
             "increment": "1",
+            "startWith": "1",
             "minValue": "1",
             "maxValue": "9223372036854775807",
-            "startWith": "1",
             "cache": "1",
-            "cycle": false,
-            "schema": "public",
-            "type": "always"
+            "cycle": false
           }
         },
         "code": {
@@ -3386,12 +3392,6 @@
           "type": "bigint",
           "primaryKey": false,
           "notNull": true
-        },
-        "active_lots_count_limit": {
-          "name": "active_lots_count_limit",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
         },
         "is_public": {
           "name": "is_public",
@@ -3435,17 +3435,17 @@
       "uniqueConstraints": {
         "plans_code_unique": {
           "name": "plans_code_unique",
+          "nullsNotDistinct": false,
           "columns": [
             "code"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
       "checkConstraints": {
         "plans_amounts_chk": {
           "name": "plans_amounts_chk",
-          "value": "\"plans\".\"limit_usd_cents\" > 0 and (\"plans\".\"active_lots_count_limit\" is null or \"plans\".\"active_lots_count_limit\" > 0)"
+          "value": "\"plans\".\"limit_usd_cents\" > 0"
         }
       },
       "isRLSEnabled": false

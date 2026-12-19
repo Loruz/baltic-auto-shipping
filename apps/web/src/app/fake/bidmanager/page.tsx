@@ -55,11 +55,11 @@ export default async function FakeBidManagerHome({ searchParams }: PageProps<"/f
       <CardContent className="space-y-6">
         <dl className="grid grid-cols-[1fr_auto] gap-y-1 text-body-s">
           <dt className="text-ink-muted">Largest bid on one lot</dt>
-          <dd>{usd(limits.perLotAmountLimit ?? 0)}</dd>
-          <dt className="text-ink-muted">All open bids together</dt>
-          <dd>{usd(limits.activeLotsAmountLimit ?? 0)}</dd>
+          <dd>{limitText(limits.perLotAmountLimit)}</dd>
+          <dt className="text-ink-muted">Open bids and unpaid wins together</dt>
+          <dd>{limitText(limits.activeLotsAmountLimit)}</dd>
           <dt className="text-ink-muted">Lots at once</dt>
-          <dd>{limits.activeLotsCountLimit ?? "No cap"}</dd>
+          <dd>{limits.activeLotsCountLimit ?? "No limit"}</dd>
         </dl>
         <LotList
           title="Open bids"
@@ -116,4 +116,9 @@ function LotList({
       )}
     </section>
   );
+}
+
+/** `null` is no limit, as in BidManager. */
+function limitText(dollars: number | null | undefined): string {
+  return dollars === null || dollars === undefined ? "No limit" : usd(dollars);
 }

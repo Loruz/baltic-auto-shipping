@@ -20,7 +20,10 @@ import {
 import {
   AccessRequestError,
   answerAccessRequest,
+  BiddingLinkError,
+  linkBiddingCustomer,
   openCommitments,
+  retryBiddingCreate,
   settleWonCar,
 } from "@bas/bidmanager";
 import { customerIdByEmail, setSuspended, SuspendError } from "@bas/customers";
@@ -41,7 +44,8 @@ async function orError(page: string, run: () => Promise<unknown>) {
     if (
       error instanceof BillingError ||
       error instanceof SuspendError ||
-      error instanceof AccessRequestError
+      error instanceof AccessRequestError ||
+      error instanceof BiddingLinkError
     ) {
       redirect(`${page}${page.includes("?") ? "&" : "?"}error=${error.code}` as Route);
     }
@@ -169,16 +173,13 @@ export async function recordManualPaymentAction(formData: FormData) {
 
 /* ───────────────────────────── Presets ───────────────────────────── */
 
-/** Limit in USD typed as a whole amount; an empty "cars at once" means no cap. */
+/** Limit in USD typed as a whole amount. */
 function presetFrom(formData: FormData): PresetTerms | null {
   const limit = parseMoneyInput(text(formData, "limit"));
-  const countText = text(formData, "activeLots");
-  const count = countText ? Number(countText) : null;
-  if (limit === null || (count !== null && !Number.isSafeInteger(count))) return null;
+  if (limit === null) return null;
   return {
     name: text(formData, "name"),
     limitUsdCents: limit,
-    activeLotsCountLimit: count,
     sortOrder: Number(text(formData, "sortOrder")) || 0,
     isActive: formData.get("isActive") === "on",
   };
@@ -244,6 +245,37 @@ export async function retryBiddingPushAction(formData: FormData) {
   const userId = text(formData, "userId");
   await pushBiddingNow();
   redirect(`/admin/customers/${encodeURIComponent(userId)}?done=push_retried` as Route);
+}
+
+/**
+ * Links the customer to a BidManager customer made outside the push: one the broker created by hand
+ * before the platform, or one an unconfirmed create left behind (docs/phase-0/bidmanager-api.md).
+ */
+export async function linkBiddingCustomerAction(formData: FormData) {
+  const { user } = await requireAdmin();
+  const userId = text(formData, "userId");
+  const idOrCode = text(formData, "idOrCode");
+  const page = `/admin/customers/${encodeURIComponent(userId)}`;
+  if (!idOrCode) redirect(`${page}?error=IDENTIFIER_REQUIRED` as Route);
+  await orError(page, () =>
+    linkBiddingCustomer(getDb().db, getBiddingProvider(), {
+      userId,
+      idOrCode,
+      staffUserId: user.id,
+    }),
+  );
+  await pushBiddingNow();
+  redirect(`${page}?done=bm_linked` as Route);
+}
+
+/** Staff checked BidManager: the unconfirmed create made no customer there, so make one now. */
+export async function retryBiddingCreateAction(formData: FormData) {
+  const { user } = await requireAdmin();
+  const userId = text(formData, "userId");
+  const page = `/admin/customers/${encodeURIComponent(userId)}`;
+  await orError(page, () => retryBiddingCreate(getDb().db, { userId, staffUserId: user.id }));
+  await pushBiddingNow();
+  redirect(`${page}?done=bm_create_retried` as Route);
 }
 
 /* ───────────────────────────── Access requests ───────────────────────────── */

@@ -103,7 +103,8 @@ export default async function FakeBidManagerLot({
           </p>
         )}
         <p className="text-body-s text-ink-muted">
-          Signed in as {customer.name}. Limit for one lot {usd(limits.perLotAmountLimit ?? 0)}.
+          Signed in as {customer.name}. Limit for open bids and unpaid wins together:{" "}
+          {limits.activeLotsAmountLimit == null ? "none" : usd(limits.activeLotsAmountLimit)}.
           {myBid ? ` Your bid: ${usd(myBid.bid)}.` : ""}
         </p>
 
