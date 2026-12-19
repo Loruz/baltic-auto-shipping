@@ -97,6 +97,8 @@ CREATE TABLE "bidmanager_customers" (
 	"user_id" text PRIMARY KEY NOT NULL,
 	"external_id" text,
 	"code" text,
+	"create_started_at" timestamp with time zone,
+	"accounts_assigned_at" timestamp with time zone,
 	"wanted_version" integer DEFAULT 1 NOT NULL,
 	"pushed_version" integer DEFAULT 0 NOT NULL,
 	"pushed_at" timestamp with time zone,
@@ -137,14 +139,12 @@ CREATE TABLE "customer_profiles" (
 	"suspended_reason" text,
 	"deposit_percent_override" numeric(5, 2),
 	"max_limit_usd_cents_override" bigint,
-	"active_lots_count_override" integer,
 	"broker_notes" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "customer_profiles_stripe_customer_id_unique" UNIQUE("stripe_customer_id"),
 	CONSTRAINT "customer_overrides_chk" CHECK (("customer_profiles"."deposit_percent_override" is null or ("customer_profiles"."deposit_percent_override" > 0 and "customer_profiles"."deposit_percent_override" <= 100))
-        and ("customer_profiles"."max_limit_usd_cents_override" is null or "customer_profiles"."max_limit_usd_cents_override" > 0)
-        and ("customer_profiles"."active_lots_count_override" is null or "customer_profiles"."active_lots_count_override" > 0))
+        and ("customer_profiles"."max_limit_usd_cents_override" is null or "customer_profiles"."max_limit_usd_cents_override" > 0))
 );
 --> statement-breakpoint
 CREATE TABLE "deposit_refund_requests" (
@@ -399,14 +399,13 @@ CREATE TABLE "plans" (
 	"code" text NOT NULL,
 	"name" text NOT NULL,
 	"limit_usd_cents" bigint NOT NULL,
-	"active_lots_count_limit" integer,
 	"is_public" boolean DEFAULT true NOT NULL,
 	"is_active" boolean DEFAULT true NOT NULL,
 	"sort_order" integer DEFAULT 0 NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "plans_code_unique" UNIQUE("code"),
-	CONSTRAINT "plans_amounts_chk" CHECK ("plans"."limit_usd_cents" > 0 and ("plans"."active_lots_count_limit" is null or "plans"."active_lots_count_limit" > 0))
+	CONSTRAINT "plans_amounts_chk" CHECK ("plans"."limit_usd_cents" > 0)
 );
 --> statement-breakpoint
 CREATE TABLE "ports" (

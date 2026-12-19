@@ -161,7 +161,6 @@ export default async function LotPage({
   const bidder: BidderView | null = bidding && {
     status: bidding.access.status,
     availableUsdCents: bidding.wanted.breakdown.availableUsdCents,
-    activeLotsCount: bidding.wanted.activeLotsCount,
   };
   const standard = offer.presets.find((p) => p.code === "standard") ?? offer.presets[0];
   const example = standard?.quote ?? null;

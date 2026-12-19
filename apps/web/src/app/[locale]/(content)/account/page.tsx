@@ -247,13 +247,6 @@ function LimitCard({
             {usd(hasLimit ? Math.max(0, breakdown.availableUsdCents) : 0)}
           </div>
         </div>
-        {hasLimit && (
-          <span className="bas-badge bas-badge--info bas-badge--plain">
-            {limit.activeLotsCount === null
-              ? t.account.limitNoCap
-              : fill(t.account.limitLine, { count: limit.activeLotsCount })}
-          </span>
-        )}
       </div>
       {hasLimit && (
         <dl className="m-0 grid gap-1.5 text-body-s">

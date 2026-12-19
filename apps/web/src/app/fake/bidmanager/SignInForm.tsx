@@ -14,7 +14,7 @@ export function SignInForm({ next, error }: { next?: string; error?: boolean }) 
         name="code"
         required
         autoComplete="off"
-        placeholder="7Q4K-M2XD"
+        placeholder="7S2CKX3R"
         className="h-11 w-full rounded-md border border-line bg-surface px-3 font-mono uppercase"
       />
       {error && <p className="text-body-s text-danger">No customer has this code.</p>}

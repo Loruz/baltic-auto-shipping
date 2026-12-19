@@ -4,16 +4,16 @@ import { lotLink, signInLink } from "./links.ts";
 import { bidLimitsFor, isWantedActive } from "./wanted.ts";
 
 describe("the limits BidManager gets (plan §4.4 Wanted limits)", () => {
-  it("caps one lot and all open bids at the available limit, in whole dollars", () => {
-    expect(bidLimitsFor(1_234_599, 5)).toEqual({
-      perLotAmountLimit: 12_345,
+  it("caps open bids and unpaid wins together at the available limit, in whole dollars", () => {
+    expect(bidLimitsFor(1_234_599)).toEqual({
+      perLotAmountLimit: null,
       activeLotsAmountLimit: 12_345,
-      activeLotsCountLimit: 5,
+      activeLotsCountLimit: null,
     });
   });
 
-  it("leaves the count out when there is no cap, and never goes below zero", () => {
-    expect(bidLimitsFor(-50_000, null)).toEqual({ perLotAmountLimit: 0, activeLotsAmountLimit: 0 });
+  it("never goes below zero", () => {
+    expect(bidLimitsFor(-50_000).activeLotsAmountLimit).toBe(0);
   });
 
   it("switches the customer off when suspended or with less than a dollar to bid with", () => {
@@ -53,8 +53,8 @@ describe("statuses on My bids and cars (plan §4.4, §4.5)", () => {
 
 describe("deep links (plan §4.4)", () => {
   it("fills the sign-in and lot templates", () => {
-    expect(signInLink("https://bidmanager.io/app/login/{code}", "7Q4K-M2XD")).toBe(
-      "https://bidmanager.io/app/login/7Q4K-M2XD",
+    expect(signInLink("https://bidmanager.io/app/login/{code}", "7S2CKX3R")).toBe(
+      "https://bidmanager.io/app/login/7S2CKX3R",
     );
     expect(
       lotLink("https://bidmanager.io/app/lot/{provider}/USA/{lotNumber}", "copart", "73743486"),

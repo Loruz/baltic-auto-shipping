@@ -9,8 +9,9 @@ import { readSettings } from "@bas/db/settings";
 import { queueCustomerMessage } from "@bas/notifications";
 import { and, asc, eq, lt, lte, sql } from "drizzle-orm";
 import { isUsAccount } from "./access.ts";
+import { BidManagerHttpError } from "./http.ts";
 import type { BiddingProvider, BmCustomer } from "./types.ts";
-import { wantedState, type WantedState } from "./wanted.ts";
+import { wantedState } from "./wanted.ts";
 
 /** Waits after the 1st, 2nd and later failures: 30 s, 2 min, then every 10 min. */
 export const PUSH_BACKOFF_MS = [30_000, 120_000, 600_000] as const;
@@ -58,11 +59,99 @@ export async function pushBiddingAccounts(
   return result;
 }
 
+/** A create started this recently may still be running in another process: leave it alone. */
+export const CREATE_IN_FLIGHT_MS = 2 * 60_000;
+
+/** A customer may exist in BidManager that we have no ID for: staff must resolve it by hand. */
+export class UnconfirmedCreateError extends Error {
+  constructor(startedAt: Date) {
+    super(
+      `Creating the BidManager customer started at ${startedAt.toISOString()} but its ID was ` +
+        "never saved. Check BidManager for this customer, then link it or retry in /admin.",
+    );
+    this.name = "UnconfirmedCreateError";
+  }
+}
+
 /**
- * One customer, under a row lock so two runs never create the same customer twice. Returns false
- * when another run holds the row. Errors roll back and are recorded by the caller.
+ * One customer. A new BidManager customer is created outside any transaction, between two
+ * committed writes: the "create started" mark, then the ID. BidManager has no unique field to
+ * search by (docs/phase-0/bidmanager-api.md, answer 2), so the mark is what stops a retry from
+ * creating a second customer. Returns false when another run holds the row.
  */
 async function pushOne(db: Db, provider: BiddingProvider, userId: string): Promise<boolean> {
+  const step = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({
+        externalId: bidmanagerCustomers.externalId,
+        pushedVersion: bidmanagerCustomers.pushedVersion,
+        wantedVersion: bidmanagerCustomers.wantedVersion,
+        createStartedAt: bidmanagerCustomers.createStartedAt,
+        createInFlight: sql<boolean>`${bidmanagerCustomers.createStartedAt} > now() - ${CREATE_IN_FLIGHT_MS} * interval '1 millisecond'`,
+      })
+      .from(bidmanagerCustomers)
+      .where(eq(bidmanagerCustomers.userId, userId))
+      .for("update", { skipLocked: true });
+    if (!row || row.pushedVersion >= row.wantedVersion) return "skip";
+    if (row.externalId) return "update";
+    if (row.createStartedAt) {
+      if (row.createInFlight) return "skip";
+      throw new UnconfirmedCreateError(row.createStartedAt);
+    }
+    // A customer with no limit and no account yet gets none.
+    if (!(await wantedState(tx, userId)).active) return "update";
+    await tx
+      .update(bidmanagerCustomers)
+      .set({ createStartedAt: sql`now()` })
+      .where(eq(bidmanagerCustomers.userId, userId));
+    return "create";
+  });
+  if (step === "skip") return false;
+  if (step === "create") await createRemoteCustomer(db, provider, userId);
+  return updateRemoteCustomer(db, provider, userId);
+}
+
+/**
+ * POST /customers, then save the ID and code at once. If BidManager refused the request (HTTP 4xx)
+ * nothing was created, so the mark is cleared and the next run tries again. After any other failure
+ * (a timeout, a 5xx, a crash) the mark stays and the push stops for staff.
+ */
+async function createRemoteCustomer(db: Db, provider: BiddingProvider, userId: string) {
+  const [contact, wanted] = await Promise.all([
+    customerContact(db, userId),
+    wantedState(db, userId),
+  ]);
+  let customer: BmCustomer;
+  try {
+    customer = await provider.createCustomer({
+      ...contact,
+      active: wanted.active,
+      bidLimits: wanted.bidLimits,
+    });
+  } catch (error) {
+    if (error instanceof BidManagerHttpError && error.status >= 400 && error.status < 500) {
+      await db
+        .update(bidmanagerCustomers)
+        .set({ createStartedAt: null })
+        .where(eq(bidmanagerCustomers.userId, userId));
+    }
+    throw error;
+  }
+  await db
+    .update(bidmanagerCustomers)
+    .set({ externalId: customer.id, code: customer.code, createStartedAt: null })
+    .where(eq(bidmanagerCustomers.userId, userId));
+}
+
+/**
+ * Sends the wanted switch and limits, assigns the auction accounts once, and records the version
+ * BidManager confirmed. Under a row lock; errors roll back and are recorded by the caller.
+ */
+async function updateRemoteCustomer(
+  db: Db,
+  provider: BiddingProvider,
+  userId: string,
+): Promise<boolean> {
   return db.transaction(async (tx) => {
     const [row] = await tx
       .select()
@@ -72,22 +161,8 @@ async function pushOne(db: Db, provider: BiddingProvider, userId: string): Promi
     if (!row || row.pushedVersion >= row.wantedVersion) return false;
 
     const wanted = await wantedState(tx, userId);
-    let externalId = row.externalId;
-    let created = false;
-    if (!externalId) {
-      // Look the customer up even when they should now be inactive: an earlier run may have
-      // created them and failed before saving the ID, and that account must be switched off.
-      // A customer with no limit and no account yet gets none.
-      const customer = await ensureRemoteCustomer(tx, provider, userId, wanted);
-      if (customer) {
-        externalId = customer.id;
-        created = wanted.active;
-        await tx
-          .update(bidmanagerCustomers)
-          .set({ externalId: customer.id, code: customer.code })
-          .where(eq(bidmanagerCustomers.userId, userId));
-      }
-    }
+    const { externalId } = row;
+    let assigned = false;
     if (externalId) {
       // The switch and limits go first: if assigning the accounts below fails, a suspension or
       // refund has still reached BidManager.
@@ -95,12 +170,12 @@ async function pushOne(db: Db, provider: BiddingProvider, userId: string): Promi
         active: wanted.active,
         bidLimits: wanted.bidLimits,
       });
-    }
-    if (externalId && !row.externalId) {
-      // Assigned even while switched off: the ID is saved only with its accounts, so a later
-      // switch-on (which skips this step) never leaves the customer without them.
-      for (const accountId of await accountsToAssign(tx, provider)) {
-        await provider.assignAccount(externalId, accountId);
+      if (!row.accountsAssignedAt) {
+        // Assigned even while switched off, so a later switch-on finds them in place.
+        for (const accountId of await accountsToAssign(tx, provider)) {
+          await provider.assignAccount(externalId, accountId);
+        }
+        assigned = true;
       }
     }
 
@@ -111,44 +186,23 @@ async function pushOne(db: Db, provider: BiddingProvider, userId: string): Promi
         pushedAt: sql`now()`,
         pushedActive: externalId ? wanted.active : null,
         pushedLimits: externalId ? wanted.bidLimits : null,
+        ...(assigned ? { accountsAssignedAt: sql`now()` } : {}),
         lastError: null,
         attempts: 0,
         updatedAt: sql`now()`,
       })
       .where(eq(bidmanagerCustomers.userId, userId));
     // The email links to the account page; the login code never leaves the site (C9).
-    if (created) await queueCustomerMessage(tx, userId, "customer.bidding_ready", {});
+    if (assigned && wanted.active) {
+      await queueCustomerMessage(tx, userId, "customer.bidding_ready", {});
+    }
     return true;
   });
 }
 
-/**
- * Finds the customer by email first: an earlier run may have created them and crashed before
- * saving the ID (the API has no search by our own ID). Otherwise creates them, but only when they
- * should be active; returns null when there is nothing to set up.
- */
-async function ensureRemoteCustomer(
-  tx: Tx,
-  provider: BiddingProvider,
-  userId: string,
-  wanted: WantedState,
-): Promise<BmCustomer | null> {
-  const [account] = await tx.select({ email: user.email }).from(user).where(eq(user.id, userId));
-  if (!account) throw new Error(`No user ${userId}`);
-  const existing = await provider.findCustomerByEmail(account.email);
-  if (existing) return existing;
-  if (!wanted.active) return null;
-  const contact = await customerContact(tx, userId);
-  return provider.createCustomer({
-    ...contact,
-    active: wanted.active,
-    bidLimits: wanted.bidLimits,
-  });
-}
-
 /** Name, email, phone and address from the invoice details (shared with BidManager, plan §4.2). */
-async function customerContact(tx: Tx, userId: string) {
-  const [row] = await tx
+async function customerContact(db: Db | Tx, userId: string) {
+  const [row] = await db
     .select({ email: user.email, accountName: user.name, profile: customerProfiles })
     .from(user)
     .innerJoin(customerProfiles, eq(customerProfiles.userId, user.id))

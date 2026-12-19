@@ -789,14 +789,13 @@ describe.skipIf(!baseUrl)("deposits against Postgres", () => {
     const userId = await customer();
     expect(await limitSummary(db, userId)).toMatchObject({
       limitUsdCents: 0,
-      activeLotsCount: null,
       deposits: [],
       awaitingTransfer: null,
     });
     await checkout(userId); // abandoned, replaced by the next one: not listed
     const paid = await payByCard(userId, "standard");
     const summary = await limitSummary(db, userId);
-    expect(summary).toMatchObject({ limitUsdCents: STANDARD_USD, activeLotsCount: 5 });
+    expect(summary).toMatchObject({ limitUsdCents: STANDARD_USD });
     expect(summary.deposits).toMatchObject([
       {
         id: paid.id,

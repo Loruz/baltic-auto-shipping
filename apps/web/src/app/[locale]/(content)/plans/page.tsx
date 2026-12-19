@@ -33,7 +33,6 @@ export default async function PlansPage({ params, searchParams }: PageProps<"/[l
           terms={offer.terms}
           ecb={offer.ecb}
           currentLimitUsdCents={offer.currentLimitUsdCents}
-          defaultActiveLotsCount={offer.defaultActiveLotsCount}
           signedIn={session !== null}
         />
         <p className="m-0 text-body-s text-ink-subtle">{m.dealerNote}</p>

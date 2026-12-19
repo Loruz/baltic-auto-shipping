@@ -195,6 +195,7 @@ function customerLine(p: Payload, ctx: RenderContext): string | null {
 /** Titles for `broker.alert` codes; unknown codes show as they are. */
 export const ALERT_TITLES: Record<string, string> = {
   won_car_cancelled: "Won car cancelled by the auction",
+  won_car_relisted: "Relist invoice for a customer's won car",
   refund_failed: "Refund failed in Stripe",
   refund_from_stripe_dashboard: "Refund made in the Stripe dashboard",
   payment_for_closed_checkout: "Payment for a closed checkout",

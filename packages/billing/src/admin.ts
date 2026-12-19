@@ -208,8 +208,6 @@ export async function adminDepositDetail(
 export interface PresetTerms {
   name: string;
   limitUsdCents: number;
-  /** null = no cap on cars at once. */
-  activeLotsCountLimit: number | null;
   sortOrder: number;
   isActive: boolean;
 }
@@ -227,7 +225,6 @@ export async function adminPresetList(db: Db): Promise<AdminPresetRow[]> {
       code: plans.code,
       name: plans.name,
       limitUsdCents: plans.limitUsdCents,
-      activeLotsCountLimit: plans.activeLotsCountLimit,
       sortOrder: plans.sortOrder,
       isActive: plans.isActive,
     })
@@ -237,13 +234,11 @@ export async function adminPresetList(db: Db): Promise<AdminPresetRow[]> {
 
 function checkPreset(terms: PresetTerms): PresetTerms {
   const name = terms.name.trim();
-  const count = terms.activeLotsCountLimit;
   const valid =
     name.length > 0 &&
     Number.isSafeInteger(terms.limitUsdCents) &&
     terms.limitUsdCents > 0 &&
-    Number.isSafeInteger(terms.sortOrder) &&
-    (count === null || (Number.isSafeInteger(count) && count > 0));
+    Number.isSafeInteger(terms.sortOrder);
   if (!valid) throw new BillingError("INVALID_PLAN_TERMS");
   return { ...terms, name };
 }
@@ -282,7 +277,6 @@ export async function savePreset(
 const pickPreset = (p: PresetTerms): PresetTerms => ({
   name: p.name,
   limitUsdCents: p.limitUsdCents,
-  activeLotsCountLimit: p.activeLotsCountLimit,
   sortOrder: p.sortOrder,
   isActive: p.isActive,
 });
