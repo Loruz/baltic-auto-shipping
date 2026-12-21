@@ -36,6 +36,8 @@ export interface CheckoutRequest {
   customerId: string;
   successUrl: string;
   cancelUrl: string;
+  /** The language of the checkout page. */
+  locale?: "lt" | "en";
 }
 
 export interface PaymentProvider {
@@ -50,4 +52,6 @@ export interface PaymentProvider {
     amountEurCents: number,
     idempotencyKey: string,
   ): Promise<{ refundObjectId: string }>;
+  /** The provider's page with the IBAN and reference while a bank transfer is awaited, if any. */
+  transferInstructionsUrl(sessionId: string): Promise<string | null>;
 }

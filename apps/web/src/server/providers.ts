@@ -1,6 +1,7 @@
 import "server-only";
 import {
   FakePaymentProvider,
+  StripePaymentProvider,
   processStripeEvents,
   sendConfirmedRefunds,
   storeStripeEvent,
@@ -22,6 +23,7 @@ import { getEnv } from "./env";
 // One instance per process, kept on globalThis so dev hot reloads reuse it.
 const store = globalThis as unknown as {
   basPayments?: PaymentProvider;
+  basStripe?: StripePaymentProvider;
   basKyc?: KycProvider;
   basVat?: VatChecker;
   basBidding?: BiddingProvider;
@@ -35,12 +37,21 @@ export function sitePath(url: string): string {
     : "/";
 }
 
-/** PAYMENT_PROVIDER (plan §6). The Stripe adapter arrives with the webhook route. */
-export function getPaymentProvider(): PaymentProvider {
+/** The Stripe connector, or null while payments are faked. */
+export function getStripe(): StripePaymentProvider | null {
   const env = getEnv();
-  if (env.PAYMENT_PROVIDER !== "fake") {
-    throw new Error(`PAYMENT_PROVIDER=${env.PAYMENT_PROVIDER} is not implemented yet`);
-  }
+  if (env.PAYMENT_PROVIDER !== "stripe") return null;
+  store.basStripe ??= new StripePaymentProvider({
+    secretKey: env.STRIPE_SECRET_KEY!,
+    webhookSecret: env.STRIPE_WEBHOOK_SECRET,
+  });
+  return store.basStripe;
+}
+
+/** PAYMENT_PROVIDER (plan §6): Stripe, or the fake checkout kept on our own pages. */
+export function getPaymentProvider(): PaymentProvider {
+  const stripe = getStripe();
+  if (stripe) return stripe;
   store.basPayments ??= new FakePaymentProvider({
     checkoutUrl: (sessionId, request) =>
       `/fake/checkout/${sessionId}?${new URLSearchParams({

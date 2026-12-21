@@ -13,6 +13,8 @@ const realProviders = {
   APIBARA_API_KEY: "test-key",
   KYC_PROVIDER: "ondato",
   PAYMENT_PROVIDER: "stripe",
+  STRIPE_SECRET_KEY: "sk_live_x",
+  STRIPE_WEBHOOK_SECRET: "whsec_x",
   VIES_PROVIDER: "vies",
   BIDDING_PROVIDER: "bidmanager",
   BIDMANAGER_API_KEY: "test-key",
@@ -54,6 +56,19 @@ describe("parseServerEnv", () => {
 
   it("requires the apibara key when LOT_PROVIDER=apibara", () => {
     expect(() => parseServerEnv({ ...base, LOT_PROVIDER: "apibara" })).toThrow(/APIBARA_API_KEY/);
+  });
+
+  it("requires the Stripe keys, and refuses a live key outside production", () => {
+    expect(() => parseServerEnv({ ...base, PAYMENT_PROVIDER: "stripe" })).toThrow(
+      /STRIPE_SECRET_KEY is required/,
+    );
+    const stripe = { ...base, PAYMENT_PROVIDER: "stripe", STRIPE_WEBHOOK_SECRET: "whsec_x" };
+    expect(parseServerEnv({ ...stripe, STRIPE_SECRET_KEY: "sk_test_x" }).PAYMENT_PROVIDER).toBe(
+      "stripe",
+    );
+    expect(() => parseServerEnv({ ...stripe, STRIPE_SECRET_KEY: "sk_live_x" })).toThrow(
+      /live Stripe key/,
+    );
   });
 
   it("accepts production with real providers", () => {
