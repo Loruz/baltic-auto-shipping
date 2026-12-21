@@ -81,7 +81,6 @@ describe.skipIf(!baseUrl)("admin billing against Postgres", () => {
   const presetTerms = {
     name: "Dealer",
     limitUsdCents: 5_000_000,
-    activeLotsCountLimit: 20,
     sortOrder: 40,
     isActive: true,
   };
@@ -94,12 +93,10 @@ describe.skipIf(!baseUrl)("admin billing against Postgres", () => {
     await savePreset(db, {
       ...standard,
       limitUsdCents: 1_200_000,
-      activeLotsCountLimit: null,
       adminUserId: adminId,
     });
     expect((await activePresets(db)).find((p) => p.code === "standard")).toMatchObject({
       limitUsdCents: 1_200_000,
-      activeLotsCountLimit: null,
     });
     expect((await adminDepositDetail(db, depositId))?.grantsLimitUsdCents).toBe(1_000_000);
     const audits = await db
@@ -114,7 +111,6 @@ describe.skipIf(!baseUrl)("admin billing against Postgres", () => {
     await savePreset(db, {
       ...standard,
       limitUsdCents: 1_200_000,
-      activeLotsCountLimit: null,
       adminUserId: adminId,
     });
     expect(

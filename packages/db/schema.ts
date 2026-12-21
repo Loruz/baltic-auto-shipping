@@ -287,7 +287,6 @@ export const customerProfiles = pgTable(
     /** Dealer terms set by staff; null = the site setting applies. */
     depositPercentOverride: numeric("deposit_percent_override", { precision: 5, scale: 2 }),
     maxLimitUsdCentsOverride: cents("max_limit_usd_cents_override"),
-    activeLotsCountOverride: integer("active_lots_count_override"),
     brokerNotes: text("broker_notes"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -296,8 +295,7 @@ export const customerProfiles = pgTable(
     check(
       "customer_overrides_chk",
       sql`(${t.depositPercentOverride} is null or (${t.depositPercentOverride} > 0 and ${t.depositPercentOverride} <= 100))
-        and (${t.maxLimitUsdCentsOverride} is null or ${t.maxLimitUsdCentsOverride} > 0)
-        and (${t.activeLotsCountOverride} is null or ${t.activeLotsCountOverride} > 0)`,
+        and (${t.maxLimitUsdCentsOverride} is null or ${t.maxLimitUsdCentsOverride} > 0)`,
     ),
   ],
 );
@@ -508,20 +506,13 @@ export const plans = pgTable(
     code: text("code").notNull().unique(), // starter / standard / pro
     name: text("name").notNull(),
     limitUsdCents: cents("limit_usd_cents").notNull(),
-    /** Cars a customer can bid on at once in BidManager; null = no cap. */
-    activeLotsCountLimit: integer("active_lots_count_limit"),
     isPublic: boolean("is_public").notNull().default(true),
     isActive: boolean("is_active").notNull().default(true),
     sortOrder: integer("sort_order").notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [
-    check(
-      "plans_amounts_chk",
-      sql`${t.limitUsdCents} > 0 and (${t.activeLotsCountLimit} is null or ${t.activeLotsCountLimit} > 0)`,
-    ),
-  ],
+  (t) => [check("plans_amounts_chk", sql`${t.limitUsdCents} > 0`)],
 );
 
 /**
@@ -887,6 +878,14 @@ export const bidmanagerCustomers = pgTable(
     externalId: text("external_id").unique(),
     /** BidManager's login `code` (C9): shown only inside the customer's account, never emailed. */
     code: text("code"),
+    /**
+     * Set before `POST /customers` and cleared once the ID is saved. BidManager has no unique field
+     * we could search by, so a mark left behind means a customer may exist there that we don't
+     * know: the push stops and staff link it or retry by hand (docs/phase-0/bidmanager-api.md, 2).
+     */
+    createStartedAt: ts("create_started_at"),
+    /** When the broker's auction accounts were assigned (or found in place, for a linked account). */
+    accountsAssignedAt: ts("accounts_assigned_at"),
     wantedVersion: integer("wanted_version").notNull().default(1),
     pushedVersion: integer("pushed_version").notNull().default(0),
     pushedAt: ts("pushed_at"),

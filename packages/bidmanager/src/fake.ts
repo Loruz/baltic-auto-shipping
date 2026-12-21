@@ -5,7 +5,7 @@
  */
 import type { Db } from "@bas/db";
 import { fakeBmBids, fakeBmCustomers, fakeBmInvoices } from "@bas/db/schema";
-import { desc, eq, gte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, or, sql } from "drizzle-orm";
 import { randomBytes, randomUUID } from "node:crypto";
 import type {
   BiddingProvider,
@@ -27,11 +27,10 @@ export const FAKE_ACCOUNTS: BmAccount[] = [
   { id: "fake-copart-can", username: "baltic-copart-ca", provider: "COPART", region: "CAN" },
 ];
 
-/** "7Q4K-M2XD": easy to read aloud and type into the app by hand. */
+/** "7S2CKX3R": eight characters, like BidManager's own codes. */
 function loginCode(): string {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  const chars = [...randomBytes(8)].map((byte) => alphabet[byte % alphabet.length]);
-  return `${chars.slice(0, 4).join("")}-${chars.slice(4).join("")}`;
+  return [...randomBytes(8)].map((byte) => alphabet[byte % alphabet.length]).join("");
 }
 
 type FakeCustomerRow = typeof fakeBmCustomers.$inferSelect;
@@ -46,11 +45,12 @@ export class FakeBiddingProvider implements BiddingProvider {
 
   constructor(private readonly db: Db) {}
 
-  async findCustomerByEmail(email: string): Promise<BmCustomer | null> {
+  async findCustomer(idOrCode: string): Promise<BmCustomer | null> {
+    const wanted = idOrCode.trim();
     const [row] = await this.db
       .select()
       .from(fakeBmCustomers)
-      .where(eq(sql`lower(${fakeBmCustomers.email})`, email.trim().toLowerCase()));
+      .where(or(eq(fakeBmCustomers.id, wanted), eq(fakeBmCustomers.code, wanted.toUpperCase())));
     return row ? toCustomer(row) : null;
   }
 
@@ -187,7 +187,10 @@ export type FakeBidResult =
       reason: "SWITCHED_OFF" | "ABOVE_LOT_LIMIT" | "ABOVE_TOTAL_LIMIT" | "TOO_MANY_LOTS";
     };
 
-/** BidManager refuses a bid that breaks the customer's limits (plan §4.4 "Wanted limits"). */
+/**
+ * BidManager refuses a bid that breaks the customer's limits; `null` is no limit. Like BidManager,
+ * a won lot counts toward the limits until its invoice is paid (plan §10 E2).
+ */
 export async function fakePlaceBid(
   db: Db,
   input: { customerId: string; provider: string; lotNumber: string; amountUsd: number },
@@ -198,19 +201,30 @@ export async function fakePlaceBid(
     .where(eq(fakeBmCustomers.id, input.customerId));
   if (!customer?.active) return { ok: false, reason: "SWITCHED_OFF" };
   const limits = (customer.bidLimits ?? {}) as Partial<BmBidLimits>;
-  if (input.amountUsd > (limits.perLotAmountLimit ?? 0)) {
+  const above = (amount: number, limit: number | null | undefined) =>
+    limit !== null && limit !== undefined && amount > limit;
+  if (above(input.amountUsd, limits.perLotAmountLimit)) {
     return { ok: false, reason: "ABOVE_LOT_LIMIT" };
   }
   const others = (await fakeOpenBids(db, customer.id)).filter(
     (bid) => !(bid.provider === input.provider && bid.lotNumber === input.lotNumber),
   );
-  const total = others.reduce((sum, bid) => sum + bid.bid, 0) + input.amountUsd;
-  if (total > (limits.activeLotsAmountLimit ?? 0))
+  const unpaidWins = await db
+    .select({ bid: fakeBmInvoices.bid })
+    .from(fakeBmInvoices)
+    .where(
+      and(
+        eq(fakeBmInvoices.customerId, customer.id),
+        eq(fakeBmInvoices.open, true),
+        eq(fakeBmInvoices.canceled, false),
+      ),
+    );
+  const held = [...others, ...unpaidWins];
+  const total = held.reduce((sum, item) => sum + item.bid, 0) + input.amountUsd;
+  if (above(total, limits.activeLotsAmountLimit)) {
     return { ok: false, reason: "ABOVE_TOTAL_LIMIT" };
-  if (
-    limits.activeLotsCountLimit !== undefined &&
-    others.length + 1 > limits.activeLotsCountLimit
-  ) {
+  }
+  if (above(held.length + 1, limits.activeLotsCountLimit)) {
     return { ok: false, reason: "TOO_MANY_LOTS" };
   }
   await db.insert(fakeBmBids).values({

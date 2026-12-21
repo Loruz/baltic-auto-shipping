@@ -106,26 +106,3 @@ export function quoteDeposit(
     amountEurCents: scaleCents(depositUsdCents, appliedRate),
   };
 }
-
-/** A preset's limit and how many cars it allows at once. */
-export interface PresetLimit {
-  limitUsdCents: number;
-  activeLotsCountLimit: number | null;
-}
-
-/**
- * Cars a customer can bid on at once (plan §4.3): their override if staff set one, otherwise the
- * count of the largest preset at or below their limit, otherwise the site default (null = no cap).
- */
-export function activeLotsCountFor(
-  limitUsdCents: number,
-  presets: readonly PresetLimit[],
-  override: number | null,
-  fallback: number | null,
-): number | null {
-  if (override !== null) return override;
-  const fitting = presets
-    .filter((preset) => preset.limitUsdCents <= limitUsdCents)
-    .sort((a, b) => b.limitUsdCents - a.limitUsdCents)[0];
-  return fitting ? fitting.activeLotsCountLimit : fallback;
-}

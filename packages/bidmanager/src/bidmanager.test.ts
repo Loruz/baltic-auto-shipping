@@ -16,10 +16,13 @@ import {
 import { openScratchDatabase } from "@bas/db/testing";
 import { BROKER_EMAILS_SETTING } from "@bas/notifications";
 import { and, eq, sql } from "drizzle-orm";
+import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   AccessRequestError,
+  BidManagerHttpError,
+  BiddingLinkError,
   FakeBiddingProvider,
   alertOverdueWonCars,
   answerAccessRequest,
@@ -32,9 +35,11 @@ import {
   fakePlaceBid,
   fakeWinLot,
   limitBreakdown,
+  linkBiddingCustomer,
   pollBids,
   pollInvoices,
   pushBiddingAccounts,
+  retryBiddingCreate,
   settleWonCar,
 } from "./index.ts";
 
@@ -108,15 +113,16 @@ describe.skipIf(!baseUrl)("BidManager integration against Postgres", () => {
     await push();
     const access = await biddingAccess(db, userId);
     expect(access).toMatchObject({ status: "ready" });
-    expect(access.code).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+    expect(access.code).toMatch(/^[A-Z0-9]{8}$/);
     expect(await remote(userId)).toMatchObject({
       name: "Tomas Mažeika",
       address: "Savanorių pr. 1, LT-44146 Kaunas, LT",
       active: true,
+      // Only the total is limited (docs/phase-0/bidmanager-api.md, answer 13).
       bidLimits: {
-        perLotAmountLimit: 10_000,
+        perLotAmountLimit: null,
         activeLotsAmountLimit: 10_000,
-        activeLotsCountLimit: 5,
+        activeLotsCountLimit: null,
       },
       accountIds: ["fake-copart-usa", "fake-iaai-usa"],
     });
@@ -127,39 +133,142 @@ describe.skipIf(!baseUrl)("BidManager integration against Postgres", () => {
     expect(await messages(userId, "customer.bidding_ready")).toHaveLength(1);
   });
 
-  it("finds the customer by email after a crash between creating and saving the ID", async () => {
-    const userId = await customerWithLimit();
-    const update = vi.spyOn(provider, "updateCustomer").mockRejectedValueOnce(new Error("timeout"));
-    const failed = await pushBiddingAccounts(db, provider);
-    update.mockRestore();
-    expect(failed.failed).toHaveLength(1);
-    expect(await row(userId)).toMatchObject({
-      externalId: null,
-      attempts: 1,
-      lastError: "timeout",
-    });
-
-    // The retry is due after the backoff; it must reuse the customer created before the crash.
-    await db
+  /** Lets the next push run now instead of after the backoff. */
+  const due = (userId: string, extra: PgUpdateSetSource<typeof bidmanagerCustomers> = {}) =>
+    db
       .update(bidmanagerCustomers)
-      .set({ nextAttemptAt: sql`now()` })
+      .set({ nextAttemptAt: sql`now()`, ...extra })
       .where(eq(bidmanagerCustomers.userId, userId));
-    await push();
-    const created = await db
+  const createdFor = (userId: string) =>
+    db
       .select()
       .from(fakeBmCustomers)
       .where(eq(fakeBmCustomers.email, `${userId}@demo.invalid`));
-    expect(created).toHaveLength(1);
-    expect((await row(userId)).externalId).toBe(created[0]!.id);
+
+  it("a create whose answer was lost stops the push instead of creating a second customer", async () => {
+    const userId = await customerWithLimit();
+    // BidManager creates the customer, but the answer never reaches us.
+    const create = vi.spyOn(provider, "createCustomer").mockImplementationOnce(async (input) => {
+      await FakeBiddingProvider.prototype.createCustomer.call(provider, input);
+      throw new Error("socket hang up");
+    });
+    expect((await pushBiddingAccounts(db, provider)).failed).toHaveLength(1);
+    create.mockRestore();
+    expect(await row(userId)).toMatchObject({ externalId: null, lastError: "socket hang up" });
+    expect((await row(userId)).createStartedAt).not.toBeNull();
+
+    // While the create may still be running elsewhere, a retry leaves the row alone.
+    await due(userId);
+    expect(await pushBiddingAccounts(db, provider)).toEqual({ pushed: 0, failed: [] });
+    // Later, the push reports it for staff and still creates nothing.
+    await due(userId, { createStartedAt: sql`now() - interval '3 minutes'` });
+    const stopped = await pushBiddingAccounts(db, provider);
+    expect(stopped.failed[0]?.error).toMatch(/never saved/);
+    expect(await createdFor(userId)).toHaveLength(1);
+
+    // Staff find the customer in BidManager and link it by its code, typed in lower case.
+    const [made] = await createdFor(userId);
+    await linkBiddingCustomer(db, provider, {
+      userId,
+      idOrCode: made!.code.toLowerCase(),
+      staffUserId: userId,
+    });
+    await push();
+    expect(await row(userId)).toMatchObject({ externalId: made!.id, createStartedAt: null });
+    // The push made it, so it never got the auction accounts: they are assigned now.
+    expect(await remote(userId)).toMatchObject({
+      active: true,
+      accountIds: ["fake-copart-usa", "fake-iaai-usa"],
+    });
+    expect(await messages(userId, "customer.bidding_ready")).toHaveLength(1);
+    expect(await createdFor(userId)).toHaveLength(1);
   });
 
-  it("switches off a customer created before a crash who should now be inactive", async () => {
+  it("a create BidManager refused is tried again; staff retry one that made nothing", async () => {
+    const userId = await customerWithLimit();
+    const refused = vi
+      .spyOn(provider, "createCustomer")
+      .mockRejectedValueOnce(new BidManagerHttpError(400, "phoneNumber is invalid"));
+    expect((await pushBiddingAccounts(db, provider)).failed).toHaveLength(1);
+    refused.mockRestore();
+    // A 4xx means nothing was created, so the next run simply tries again.
+    expect((await row(userId)).createStartedAt).toBeNull();
+
+    const lost = vi
+      .spyOn(provider, "createCustomer")
+      .mockRejectedValueOnce(new Error("socket hang up"));
+    await due(userId);
+    expect((await pushBiddingAccounts(db, provider)).failed).toHaveLength(1);
+    lost.mockRestore();
+    expect((await row(userId)).createStartedAt).not.toBeNull();
+
+    // Staff checked BidManager: nothing there, so they create again.
+    await retryBiddingCreate(db, { userId, staffUserId: userId });
+    await expect(retryBiddingCreate(db, { userId, staffUserId: userId })).rejects.toThrow(
+      BiddingLinkError,
+    );
+    await push();
+    expect(await createdFor(userId)).toHaveLength(1);
+    expect((await row(userId)).externalId).toBe((await createdFor(userId))[0]!.id);
+  });
+
+  it("links an account the broker made by hand; it keeps its code and accounts", async () => {
+    // Made in BidManager before the platform, with a limit and a per-lot cap set by hand.
+    const handMade = await provider.createCustomer({
+      name: "Tomas Mažeika",
+      email: "tomas@old.invalid",
+      active: true,
+      bidLimits: {
+        perLotAmountLimit: 3_000,
+        activeLotsAmountLimit: 3_000,
+        activeLotsCountLimit: 2,
+      },
+    });
+    await provider.assignAccount(handMade.id, "fake-copart-usa");
+    const userId = await customerWithLimit();
+    await linkBiddingCustomer(db, provider, {
+      userId,
+      idOrCode: handMade.id,
+      staffUserId: userId,
+    });
+    await push();
+    expect(await row(userId)).toMatchObject({ externalId: handMade.id, code: handMade.code });
+    // Our limit replaces the hand-set ones; the accounts it had are left as they were.
+    expect(await remote(userId)).toMatchObject({
+      bidLimits: {
+        perLotAmountLimit: null,
+        activeLotsAmountLimit: 10_000,
+        activeLotsCountLimit: null,
+      },
+      accountIds: ["fake-copart-usa"],
+    });
+    expect(await createdFor(userId)).toHaveLength(0);
+    expect(await messages(userId, "customer.bidding_ready")).toHaveLength(0);
+
+    // The same BidManager customer can't be linked twice, nor a linked customer linked again.
+    const other = await customerWithLimit();
+    await expect(
+      linkBiddingCustomer(db, provider, {
+        userId: other,
+        idOrCode: handMade.code,
+        staffUserId: other,
+      }),
+    ).rejects.toMatchObject({ code: "BM_CUSTOMER_LINKED_ELSEWHERE" });
+    await expect(
+      linkBiddingCustomer(db, provider, { userId, idOrCode: "NOSUCH00", staffUserId: userId }),
+    ).rejects.toMatchObject({ code: "BM_CUSTOMER_NOT_FOUND" });
+    // Leave no customer waiting for a push: later tests count failures across all customers.
+    await push();
+  });
+
+  it("switches off a customer whose first push failed after the create, once they should be off", async () => {
     const userId = await customerWithLimit();
     // Created in BidManager, then assigning the auction accounts failed.
     const assign = vi.spyOn(provider, "assignAccount").mockRejectedValueOnce(new Error("timeout"));
     expect((await pushBiddingAccounts(db, provider)).failed).toHaveLength(1);
     assign.mockRestore();
-    expect((await row(userId)).externalId).toBeNull();
+    // The ID was saved straight after the create, so the retry never creates a second customer.
+    expect((await row(userId)).externalId).not.toBeNull();
 
     // Suspended (or fully refunded) before the retry: the account made before the crash must go off.
     await setSuspended(db, { userId, suspended: true, reason: "chargeback", staffUserId: userId });
@@ -312,7 +421,7 @@ describe.skipIf(!baseUrl)("BidManager integration against Postgres", () => {
       idempotencyKey: randomUUID(),
     });
     await push();
-    expect((await remote(userId)).bidLimits).toMatchObject({ perLotAmountLimit: 15_000 });
+    expect((await remote(userId)).bidLimits).toMatchObject({ activeLotsAmountLimit: 15_000 });
 
     await setSuspended(db, { userId, suspended: true, reason: "chargeback", staffUserId: userId });
     await push();
@@ -324,20 +433,20 @@ describe.skipIf(!baseUrl)("BidManager integration against Postgres", () => {
     expect((await remote(userId)).active).toBe(true);
   });
 
-  it("the fake BidManager refuses bids above the limits", async () => {
+  it("the fake BidManager refuses bids above the total limit", async () => {
     const userId = await customerWithLimit(500_000);
     await push();
     const customerId = (await row(userId)).externalId!;
     const bid = (lotNumber: string, amountUsd: number) =>
       fakePlaceBid(db, { customerId, provider: "COPART", lotNumber, amountUsd });
-    expect(await bid("1", 5_001)).toEqual({ ok: false, reason: "ABOVE_LOT_LIMIT" });
+    expect(await bid("1", 5_001)).toEqual({ ok: false, reason: "ABOVE_TOTAL_LIMIT" });
     expect(await bid("1", 3_000)).toEqual({ ok: true });
     expect(await bid("2", 2_500)).toEqual({ ok: false, reason: "ABOVE_TOTAL_LIMIT" });
     expect(await bid("2", 2_000)).toEqual({ ok: true });
     expect(await bid("3", 10)).toEqual({ ok: false, reason: "ABOVE_TOTAL_LIMIT" });
   });
 
-  it("a win holds the limit until settled; the customer and broker hear once", async () => {
+  it("BidManager holds a win until its invoice is paid; the customer and broker hear once", async () => {
     const userId = await customerWithLimit();
     await push();
     const customerId = (await row(userId)).externalId!;
@@ -361,8 +470,12 @@ describe.skipIf(!baseUrl)("BidManager integration against Postgres", () => {
     expect((await pollInvoices(db, provider)).newWins).toBe(1);
     expect((await pollInvoices(db, provider)).newWins).toBe(0);
     expect(await messages(userId, "customer.car_won")).toHaveLength(1);
-    expect((await limitBreakdown(db, userId)).availableUsdCents).toBe(1_000_000 - 340_000);
-    // The broker hears the limit left after the win; the lot isn't in our catalogue, so no link.
+    // The customer sees the win taken off what they can bid with...
+    expect(await limitBreakdown(db, userId)).toMatchObject({
+      availableUsdCents: 1_000_000 - 340_000,
+      sentUsdCents: 1_000_000,
+    });
+    // ...and the broker hears the limit left; the lot isn't in our catalogue, so no link.
     const brokerWins = await db
       .select()
       .from(notifications)
@@ -375,8 +488,9 @@ describe.skipIf(!baseUrl)("BidManager integration against Postgres", () => {
     expect(brokerWins.map((r) => r.payload)).toEqual([
       expect.objectContaining({ availableUsdCents: 1_000_000 - 340_000, lotSource: null }),
     ]);
+    // BidManager holds the win itself, so the total we send stays the full limit.
     await push();
-    expect((await remote(userId)).bidLimits).toMatchObject({ perLotAmountLimit: 6_600 });
+    expect((await remote(userId)).bidLimits).toMatchObject({ activeLotsAmountLimit: 10_000 });
 
     const rows = await bidsAndCars(db, userId);
     expect(rows.map((r) => [r.kind, r.lotNumber, r.status])).toEqual([
@@ -384,11 +498,64 @@ describe.skipIf(!baseUrl)("BidManager integration against Postgres", () => {
       ["bid", "999", "active"],
     ]);
 
+    // $10,000 − $1,000 open bid − $3,400 unpaid win leaves $5,600 in BidManager.
+    const bid = (amountUsd: number) =>
+      fakePlaceBid(db, { customerId, provider: "COPART", lotNumber: "4242", amountUsd });
+    expect(await bid(5_700)).toEqual({ ok: false, reason: "ABOVE_TOTAL_LIMIT" });
+    expect(await bid(5_600)).toEqual({ ok: true });
+
+    // Paid: BidManager lets the amount go, and so does the customer's own view.
+    await fakeMarkInvoice(db, "finv_COPART_68264476", "paid");
+    await pollInvoices(db, provider);
+    expect((await limitBreakdown(db, userId)).availableUsdCents).toBe(1_000_000);
+
+    // Settling is still what lets the deposit be refunded.
     const [car] = await db.select().from(wonCars).where(eq(wonCars.userId, userId));
     expect(await settleWonCar(db, { wonCarId: car!.id, adminUserId: userId })).toBe(true);
     expect(await settleWonCar(db, { wonCarId: car!.id, adminUserId: userId })).toBe(false);
+  });
+
+  it("a CANCELED status cancels a win; a RELIST invoice alerts the broker once", async () => {
+    const userId = await customerWithLimit();
     await push();
-    expect((await remote(userId)).bidLimits).toMatchObject({ perLotAmountLimit: 10_000 });
+    const customerId = (await row(userId)).externalId!;
+    await fakeWinLot(db, { customerId, provider: "COPART", lotNumber: "333", bidUsd: 2_000 });
+    await pollInvoices(db, provider);
+    // The API may spell statuses and types differently from the app (answer 12).
+    const real = provider.listInvoices.bind(provider);
+    const list = vi.spyOn(provider, "listInvoices").mockImplementation(async (start, page) => {
+      const result = await real(start, page);
+      const mine = result.items.find((invoice) => invoice.id === "finv_COPART_333");
+      if (!mine) return result;
+      return {
+        ...result,
+        items: [
+          ...result.items.map((invoice) =>
+            invoice === mine ? { ...invoice, canceled: false, status: "Canceled" } : invoice,
+          ),
+          { ...mine, id: "relist-333", type: "relist", bidUsd: 0, dueUsd: 125, status: "DUE_SOON" },
+        ],
+      };
+    });
+    try {
+      expect(await pollInvoices(db, provider)).toMatchObject({
+        newWins: 0,
+        cancelled: 1,
+        relisted: 1,
+      });
+      expect(await pollInvoices(db, provider)).toMatchObject({ newWins: 0, relisted: 0 });
+    } finally {
+      list.mockRestore();
+    }
+    const cars = await db.select().from(wonCars).where(eq(wonCars.userId, userId));
+    expect(cars.map((car) => [car.lotNumber, car.status])).toEqual([["333", "cancelled"]]);
+    const alerts = await db
+      .select()
+      .from(notifications)
+      .where(sql`${notifications.payload}->>'relistInvoiceId' = 'relist-333'`);
+    expect(alerts.map((alert) => alert.payload)).toEqual([
+      expect.objectContaining({ alert: "won_car_relisted", wonCarId: cars[0]!.id, userId }),
+    ]);
   });
 
   it("a cancelled invoice frees the limit; an overdue one alerts the broker once", async () => {

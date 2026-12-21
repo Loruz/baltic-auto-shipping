@@ -10,8 +10,7 @@ const ERRORS: Record<string, string> = {
   LIMIT_ABOVE_MAXIMUM:
     "That would take the customer above their maximum limit. Raise their maximum first.",
   REASON_REQUIRED: "Enter a reason. It is saved with the deposit and in the audit log.",
-  INVALID_PLAN_TERMS:
-    "Check the preset: it needs a name and a limit above 0; cars at once must be empty or above 0.",
+  INVALID_PLAN_TERMS: "Check the preset: it needs a name and a limit above 0.",
   CUSTOMER_NOT_FOUND: "No customer has this email address.",
   PLAN_NOT_AVAILABLE: "This preset does not exist.",
   RATE_CARD_NOT_FOUND: "This rate card does not exist.",
@@ -35,6 +34,11 @@ const ERRORS: Record<string, string> = {
     "An earlier grant of this request may have gone through in BidManager. Grant the same account again first.",
   ACCOUNT_NOT_ALLOWED:
     "Only US auction accounts can be assigned. Canadian accounts are not offered yet.",
+  BM_CUSTOMER_NOT_FOUND: "BidManager has no customer with that ID or code.",
+  BM_CUSTOMER_LINKED_ELSEWHERE: "That BidManager customer is already linked to another customer.",
+  BM_ALREADY_LINKED: "This customer is already linked to a BidManager customer.",
+  BM_NO_CREATE_PENDING: "There is no unconfirmed BidManager customer to retry for this customer.",
+  IDENTIFIER_REQUIRED: "Enter the BidManager customer ID or login code.",
 };
 
 const DONE: Record<string, string> = {
@@ -44,14 +48,16 @@ const DONE: Record<string, string> = {
   manual_payment: "Payment recorded. The customer's limit grew at once.",
   published: "Rate card published. Customers see these prices now.",
   renamed: "Name and notes saved.",
-  settled:
-    "Car settled. Its bid no longer holds the customer's limit; BidManager gets the new limit.",
+  settled: "Car settled. It no longer blocks a refund of the customer's deposit.",
   refund_reserved:
     "Refund started. The customer's limit went down; the money is sent once BidManager confirms.",
   refund_cancelled: "Refund cancelled. The customer's limit is back.",
   suspended: "Customer suspended. BidManager switches them off within a minute.",
   unsuspended: "Suspension lifted. BidManager switches them on again within a minute.",
   push_retried: "Sent to BidManager again. Reload in a moment to see the result.",
+  bm_linked: "Linked. BidManager gets this customer's switch and limit now.",
+  bm_create_retried:
+    "Cleared. A new BidManager customer is created now; reload in a moment to see it.",
   access_in_progress: "Notes saved. The request is in progress.",
   access_granted: "Access granted. The auction account is assigned and the customer was emailed.",
   access_declined: "Request declined.",

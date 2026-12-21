@@ -3,26 +3,25 @@
  * They only read; every change goes through deposits.ts.
  */
 import type { Db, Tx } from "@bas/db";
-import { customerProfiles, deposits, plans } from "@bas/db/schema";
+import { deposits, plans } from "@bas/db/schema";
 import { readSettings } from "@bas/db/settings";
 import { latestFxRate } from "@bas/pricing/server";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import {
-  activeLotsCountFor,
   DEPOSIT_SETTING_KEYS,
   depositTerms,
   quoteDeposit,
   type DepositQuote,
   type DepositTerms,
   type EcbRate,
-  type PresetLimit,
 } from "./deposit-price.ts";
 import { remainingEurCents, termsForCustomer } from "./deposits.ts";
 import { grantedLimit } from "./ledger.ts";
 import type { PaymentMethod } from "./types.ts";
 
-export interface Preset extends PresetLimit {
+export interface Preset {
   planId: number;
+  limitUsdCents: number;
   code: string;
   name: string;
 }
@@ -35,7 +34,6 @@ export async function activePresets(db: Db | Tx): Promise<Preset[]> {
       code: plans.code,
       name: plans.name,
       limitUsdCents: plans.limitUsdCents,
-      activeLotsCountLimit: plans.activeLotsCountLimit,
     })
     .from(plans)
     .where(and(eq(plans.isActive, true), eq(plans.isPublic, true)))
@@ -50,8 +48,6 @@ export interface DepositOffer {
   ecb: EcbRate | null;
   /** Their limit now, so a page can offer a top-up within the maximum. 0 when signed out. */
   currentLimitUsdCents: number;
-  /** Cars at once when no preset fits (site setting); null = no cap. */
-  defaultActiveLotsCount: number | null;
 }
 
 /** Everything the plans page and the deposit step show, priced at today's rate. */
@@ -59,7 +55,7 @@ export async function depositOffer(db: Db, userId: string | null): Promise<Depos
   const [presets, fx, settings] = await Promise.all([
     activePresets(db),
     latestFxRate(db),
-    readSettings(db, [...DEPOSIT_SETTING_KEYS, "limits.default_active_lots_count"]),
+    readSettings(db, DEPOSIT_SETTING_KEYS),
   ]);
   const terms = userId ? await termsForCustomer(db, userId) : depositTerms(settings);
   const ecb = fx ? { date: fx.date, usdToEur: fx.usdToEur } : null;
@@ -71,7 +67,6 @@ export async function depositOffer(db: Db, userId: string | null): Promise<Depos
     terms,
     ecb,
     currentLimitUsdCents: userId ? await grantedLimit(db, userId) : 0,
-    defaultActiveLotsCount: settings["limits.default_active_lots_count"],
   };
 }
 
@@ -94,8 +89,6 @@ export interface DepositSummary {
 export interface LimitSummary {
   /** The customer's bidding limit (sum of paid deposits, minus refunds and forfeits). */
   limitUsdCents: number;
-  /** Cars they can bid on at once; null = no cap. */
-  activeLotsCount: number | null;
   /** Newest first; abandoned checkouts are left out. */
   deposits: DepositSummary[];
   /** A bank transfer the customer still has to make. */
@@ -103,14 +96,8 @@ export interface LimitSummary {
 }
 
 export async function limitSummary(db: Db, userId: string): Promise<LimitSummary> {
-  const [limitUsdCents, presets, settings, [profile], rows] = await Promise.all([
+  const [limitUsdCents, rows] = await Promise.all([
     grantedLimit(db, userId),
-    activePresets(db),
-    readSettings(db, ["limits.default_active_lots_count"]),
-    db
-      .select({ override: customerProfiles.activeLotsCountOverride })
-      .from(customerProfiles)
-      .where(eq(customerProfiles.userId, userId)),
     db
       .select({ deposit: deposits, planName: plans.name })
       .from(deposits)
@@ -135,12 +122,6 @@ export async function limitSummary(db: Db, userId: string): Promise<LimitSummary
   }
   return {
     limitUsdCents,
-    activeLotsCount: activeLotsCountFor(
-      limitUsdCents,
-      presets,
-      profile?.override ?? null,
-      settings["limits.default_active_lots_count"],
-    ),
     deposits: depositList,
     awaitingTransfer:
       depositList.find((d) => d.status === "pending" && d.paymentMethod === "bank_transfer") ??

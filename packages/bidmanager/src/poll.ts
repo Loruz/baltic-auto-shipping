@@ -129,10 +129,28 @@ export interface InvoicePollResult {
   newWins: number;
   updated: number;
   cancelled: number;
+  /** RELIST invoices the broker heard about for the first time. */
+  relisted: number;
 }
 
+/**
+ * Invoice types and statuses as the BidManager app shows them ("DUE SOON"); the API may spell them
+ * with underscores (docs/phase-0/bidmanager-api.md, answer 12).
+ */
+const normalised = (value: string | null) =>
+  (value ?? "")
+    .trim()
+    .toUpperCase()
+    .replace(/[\s_]+/g, " ");
+const invoiceType = (invoice: BmInvoice) => normalised(invoice.type) || "LOT";
+
+/** Only a LOT invoice is a win; RELIST, DEPOSIT, REGISTRATION and the rest are fees. */
 const isWonCarInvoice = (invoice: BmInvoice) =>
-  (invoice.type ?? "LOT").toUpperCase() === "LOT" && invoice.lotNumber !== null;
+  invoiceType(invoice) === "LOT" && invoice.lotNumber !== null;
+
+/** The `canceled` flag or the CANCELED status: either one cancels the win. */
+const isCancelled = (invoice: BmInvoice): boolean =>
+  invoice.canceled || normalised(invoice.status) === "CANCELED";
 
 /**
  * The `bidmanager.invoices` job: the broker's invoices of the last two weeks. A new invoice for one
@@ -148,12 +166,17 @@ export async function pollInvoices(
   const startDate = new Date(now.getTime() - INVOICE_LOOKBACK_DAYS * 86_400_000)
     .toISOString()
     .slice(0, 10);
-  const result: InvoicePollResult = { newWins: 0, updated: 0, cancelled: 0 };
+  const result: InvoicePollResult = { newWins: 0, updated: 0, cancelled: 0, relisted: 0 };
   for (let page = 1; ; page++) {
     const { items, hasNextPage } = await provider.listInvoices(startDate, page);
     for (const invoice of items) {
       const userId = invoice.wonByCustomerId && customers.get(invoice.wonByCustomerId);
-      if (!userId || !isWonCarInvoice(invoice)) continue;
+      if (!userId) continue;
+      if (invoiceType(invoice) === "RELIST") {
+        if (await db.transaction((tx) => alertRelist(tx, userId, invoice))) result.relisted += 1;
+        continue;
+      }
+      if (!isWonCarInvoice(invoice)) continue;
       const outcome = await db.transaction((tx) => saveWonCar(tx, userId, invoice));
       if (outcome) result[outcome] += 1;
     }
@@ -167,7 +190,7 @@ async function saveWonCar(
   tx: Tx,
   userId: string,
   invoice: BmInvoice,
-): Promise<keyof InvoicePollResult | null> {
+): Promise<"newWins" | "updated" | "cancelled" | null> {
   const invoiceFields = {
     invoiceTotalUsdCents: cents(invoice.totalUsd),
     dueUsdCents: cents(invoice.dueUsd),
@@ -197,11 +220,11 @@ async function saveWonCar(
         imageUrl: invoice.imageUrl,
         bidUsdCents: cents(invoice.bidUsd)!,
         invoiceLot: invoice.lot ?? null,
-        status: invoice.canceled ? "cancelled" : "unsettled",
+        status: isCancelled(invoice) ? "cancelled" : "unsettled",
         ...invoiceFields,
       })
       .returning();
-    if (invoice.canceled) return null;
+    if (isCancelled(invoice)) return null;
     await requestBiddingSync(tx, userId);
     const message = {
       wonCarId: car!.id,
@@ -219,7 +242,7 @@ async function saveWonCar(
     return "newWins";
   }
 
-  if (invoice.canceled && existing.status === "unsettled") {
+  if (isCancelled(invoice) && existing.status === "unsettled") {
     await tx
       .update(wonCars)
       .set({
@@ -239,6 +262,37 @@ async function saveWonCar(
   }
   await tx.update(wonCars).set(invoiceFields).where(eq(wonCars.id, existing.id));
   return "updated";
+}
+
+/**
+ * A RELIST invoice for one of our customers: most likely the auction charged a relist fee because
+ * a won car wasn't paid in time, but how BidManager shows this is not confirmed (answer 12a). The
+ * won car is left as it is; the broker hears once per invoice and decides.
+ */
+async function alertRelist(tx: Tx, userId: string, invoice: BmInvoice): Promise<boolean> {
+  // Once per invoice: the alert rows themselves record that the broker was told.
+  const [told] = await tx.execute<{ id: number }>(sql`
+    select 1 as id from notifications
+    where template = 'broker.alert' and payload->>'relistInvoiceId' = ${invoice.id}
+    limit 1`);
+  if (told) return false;
+  const [car] = invoice.lotNumber
+    ? await tx
+        .select({ id: wonCars.id })
+        .from(wonCars)
+        .where(and(eq(wonCars.userId, userId), eq(wonCars.lotNumber, invoice.lotNumber)))
+    : [];
+  return (
+    (await queueBrokerMessage(tx, "broker.alert", {
+      alert: "won_car_relisted",
+      relistInvoiceId: invoice.id,
+      wonCarId: car?.id ?? null,
+      userId,
+      provider: invoice.provider,
+      lotNumber: invoice.lotNumber,
+      dueUsdCents: cents(invoice.dueUsd),
+    })) > 0
+  );
 }
 
 /** The `won_cars.overdue` job: tells the broker once per car whose invoice is past due. */

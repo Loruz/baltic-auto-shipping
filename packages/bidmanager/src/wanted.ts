@@ -2,7 +2,7 @@
  * What BidManager should have for one customer (plan §4.4 "Wanted state", "Wanted limits"),
  * always computed from the database at push time, so it can never drift from the ledger.
  */
-import { activeLotsCountFor, activePresets, limitAndPendingRefunds } from "@bas/billing";
+import { limitAndPendingRefunds } from "@bas/billing";
 import type { Db, Tx } from "@bas/db";
 import { customerProfiles, wonCars } from "@bas/db/schema";
 import { readSettings } from "@bas/db/settings";
@@ -15,31 +15,44 @@ export interface LimitBreakdown {
   limitUsdCents: number;
   /** Refunds staff have started but not finished: taken off at once (plan §4.6). */
   pendingRefundsUsdCents: number;
-  /** Bids of won cars that aren't settled yet (C6). */
+  /**
+   * Bids of won cars that still hold the limit (C6). BidManager holds a win itself until its
+   * invoice is paid (plan §10 E2); with `limits.subtract_unsettled_wins` on, we hold every win
+   * until staff settle it instead.
+   */
   unsettledWinsUsdCents: number;
-  /** What the customer can bid with in BidManager; may be below zero after a revoke. */
+  /** What the customer can still bid with; may be below zero after a revoke. */
   availableUsdCents: number;
+  /** The total we send to BidManager: the wins it holds itself are left in. */
+  sentUsdCents: number;
 }
 
 export async function limitBreakdown(db: Db | Tx, userId: string): Promise<LimitBreakdown> {
+  const settings = await readSettings(db, ["limits.subtract_unsettled_wins"]);
+  const weHoldWins = settings["limits.subtract_unsettled_wins"];
   // One statement for the limit and the pending refunds, so both come from the same moment.
-  const [limits, settings, [wins]] = await Promise.all([
+  const [limits, [wins]] = await Promise.all([
     limitAndPendingRefunds(db, userId),
-    readSettings(db, ["limits.subtract_unsettled_wins"]),
     db
       .select({ total: sql<string>`coalesce(sum(${wonCars.bidUsdCents}), 0)` })
       .from(wonCars)
-      .where(and(eq(wonCars.userId, userId), eq(wonCars.status, "unsettled"))),
+      .where(
+        and(
+          eq(wonCars.userId, userId),
+          eq(wonCars.status, "unsettled"),
+          weHoldWins ? undefined : eq(wonCars.invoiceOpen, true),
+        ),
+      ),
   ]);
-  const { grantedUsdCents: limitUsdCents, pendingRefundsUsdCents: refundsUsdCents } = limits;
-  const unsettledWinsUsdCents = settings["limits.subtract_unsettled_wins"]
-    ? Number(wins?.total ?? 0)
-    : 0;
+  const { grantedUsdCents: limitUsdCents, pendingRefundsUsdCents } = limits;
+  const unsettledWinsUsdCents = Number(wins?.total ?? 0);
+  const availableUsdCents = limitUsdCents - pendingRefundsUsdCents - unsettledWinsUsdCents;
   return {
     limitUsdCents,
-    pendingRefundsUsdCents: refundsUsdCents,
+    pendingRefundsUsdCents,
     unsettledWinsUsdCents,
-    availableUsdCents: limitUsdCents - refundsUsdCents - unsettledWinsUsdCents,
+    availableUsdCents,
+    sentUsdCents: weHoldWins ? availableUsdCents : limitUsdCents - pendingRefundsUsdCents,
   };
 }
 
@@ -48,22 +61,17 @@ export interface WantedState {
   active: boolean;
   bidLimits: BmBidLimits;
   breakdown: LimitBreakdown;
-  activeLotsCount: number | null;
 }
 
 /**
- * The limits BidManager enforces: one lot and all open bids together are both capped at the
- * available limit, in whole dollars (plan §10 E1); the count is left out when there is no cap.
+ * The limits BidManager enforces: all open bids and unpaid wins together are capped at the limit
+ * we send, in whole dollars (plan §10 E1). Nothing else is limited.
  */
-export function bidLimitsFor(
-  availableUsdCents: number,
-  activeLotsCount: number | null,
-): BmBidLimits {
-  const dollars = Math.max(0, Math.floor(availableUsdCents / 100));
+export function bidLimitsFor(sentUsdCents: number): BmBidLimits {
   return {
-    perLotAmountLimit: dollars,
-    activeLotsAmountLimit: dollars,
-    ...(activeLotsCount === null ? {} : { activeLotsCountLimit: activeLotsCount }),
+    perLotAmountLimit: null,
+    activeLotsAmountLimit: Math.max(0, Math.floor(sentUsdCents / 100)),
+    activeLotsCountLimit: null,
   };
 }
 
@@ -76,28 +84,18 @@ export function isWantedActive(suspended: boolean, availableUsdCents: number): b
 }
 
 export async function wantedState(db: Db | Tx, userId: string): Promise<WantedState> {
-  const [breakdown, presets, settings, [profile]] = await Promise.all([
+  const [breakdown, [profile]] = await Promise.all([
     limitBreakdown(db, userId),
-    activePresets(db),
-    readSettings(db, ["limits.default_active_lots_count"]),
     db
-      .select({
-        suspendedAt: customerProfiles.suspendedAt,
-        override: customerProfiles.activeLotsCountOverride,
-      })
+      .select({ suspendedAt: customerProfiles.suspendedAt })
       .from(customerProfiles)
       .where(eq(customerProfiles.userId, userId)),
   ]);
-  const activeLotsCount = activeLotsCountFor(
-    breakdown.limitUsdCents,
-    presets,
-    profile?.override ?? null,
-    settings["limits.default_active_lots_count"],
-  );
   return {
-    active: isWantedActive(profile?.suspendedAt != null, breakdown.availableUsdCents),
-    bidLimits: bidLimitsFor(breakdown.availableUsdCents, activeLotsCount),
+    // An unpaid win doesn't switch the customer off: BidManager already holds it, and a switched-off
+    // customer can't sign in to see the invoice.
+    active: isWantedActive(profile?.suspendedAt != null, breakdown.sentUsdCents),
+    bidLimits: bidLimitsFor(breakdown.sentUsdCents),
     breakdown,
-    activeLotsCount,
   };
 }

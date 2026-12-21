@@ -16,6 +16,37 @@ import type {
 export const BIDMANAGER_BASE_URL = "https://api.bidmanager.io/api/public/v1";
 const PAGE_SIZE = 100;
 
+/** BidManager allows 60 requests a minute (answer 7); we keep a margin for the other process. */
+export const REQUESTS_PER_MINUTE = 50;
+/** Waits after an HTTP 429 before trying again, when BidManager sends no Retry-After. */
+const RATE_LIMITED_WAIT_MS = 15_000;
+const RATE_LIMITED_TRIES = 3;
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Spaces requests evenly: each caller waits for the next free slot. One per process, shared by
+ * every provider instance, since they all use the same API key.
+ */
+export class RequestPacer {
+  private next = 0;
+
+  constructor(
+    private readonly perMinute: number,
+    private readonly now: () => number = Date.now,
+    private readonly wait: (ms: number) => Promise<unknown> = sleep,
+  ) {}
+
+  async take(): Promise<void> {
+    const now = this.now();
+    const slot = Math.max(now, this.next);
+    this.next = slot + 60_000 / this.perMinute;
+    if (slot > now) await this.wait(slot - now);
+  }
+}
+
+const processPacer = new RequestPacer(REQUESTS_PER_MINUTE);
+
 interface ApiPagination {
   hasNextPage?: boolean;
 }
@@ -59,34 +90,47 @@ export class BidManagerHttpProvider implements BiddingProvider {
     private readonly apiKey: string,
     private readonly baseUrl = BIDMANAGER_BASE_URL,
     private readonly fetchImpl: typeof fetch = fetch,
+    private readonly pacer: Pick<RequestPacer, "take"> = processPacer,
+    private readonly wait: (ms: number) => Promise<unknown> = sleep,
   ) {}
 
+  /** Paced to the rate limit; an HTTP 429 waits and tries again, up to three times in all. */
   private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const response = await this.fetchImpl(`${this.baseUrl}${path}`, {
-      method,
-      headers: {
-        authorization: `Bearer ${this.apiKey}`,
-        accept: "application/json",
-        ...(body === undefined ? {} : { "content-type": "application/json" }),
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(20_000),
-    });
-    if (!response.ok) {
-      const detail = await response.text().catch(() => "");
-      throw new BidManagerHttpError(response.status, detail.slice(0, 300));
+    for (let attempt = 1; ; attempt++) {
+      await this.pacer.take();
+      const response = await this.fetchImpl(`${this.baseUrl}${path}`, {
+        method,
+        headers: {
+          authorization: `Bearer ${this.apiKey}`,
+          accept: "application/json",
+          ...(body === undefined ? {} : { "content-type": "application/json" }),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (response.status === 429 && attempt < RATE_LIMITED_TRIES) {
+        const seconds = Number(response.headers.get("retry-after"));
+        await this.wait(seconds > 0 ? seconds * 1000 : RATE_LIMITED_WAIT_MS);
+        continue;
+      }
+      if (!response.ok) {
+        const detail = await response.text().catch(() => "");
+        throw new BidManagerHttpError(response.status, detail.slice(0, 300));
+      }
+      return (await response.json()) as T;
     }
-    return (await response.json()) as T;
   }
 
-  async findCustomerByEmail(email: string): Promise<BmCustomer | null> {
-    const wanted = email.trim().toLowerCase();
+  async findCustomer(idOrCode: string): Promise<BmCustomer | null> {
+    const wanted = idOrCode.trim().toUpperCase();
     for (let page = 1; ; page++) {
       const result = await this.request<{ customers: ApiCustomer[]; pagination?: ApiPagination }>(
         "GET",
         `/customers?page=${page}&limit=${PAGE_SIZE}`,
       );
-      const match = result.customers.find((c) => c.email?.trim().toLowerCase() === wanted);
+      const match = result.customers.find(
+        (c) => c._id.toUpperCase() === wanted || c.code?.toUpperCase() === wanted,
+      );
       if (match) return toCustomer(match);
       if (!result.pagination?.hasNextPage) return null;
     }

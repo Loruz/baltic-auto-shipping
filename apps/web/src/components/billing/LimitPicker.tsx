@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  activeLotsCountFor,
   checkLimitAmount,
   quoteDeposit,
   type DepositTerms,
@@ -19,7 +18,6 @@ export interface PresetOption {
   planId: number;
   name: string;
   limitUsdCents: number;
-  activeLotsCountLimit: number | null;
 }
 
 interface LimitPickerProps {
@@ -30,7 +28,6 @@ interface LimitPickerProps {
   ecb: EcbRate | null;
   /** The customer's limit now (0 when signed out): a choice is a top-up on top of it. */
   currentLimitUsdCents: number;
-  defaultActiveLotsCount: number | null;
   signedIn: boolean;
 }
 
@@ -47,7 +44,6 @@ export function LimitPicker({
   terms,
   ecb,
   currentLimitUsdCents,
-  defaultActiveLotsCount,
   signedIn,
 }: LimitPickerProps) {
   const roomUsdCents = terms.maxUsdCents - currentLimitUsdCents;
@@ -68,12 +64,6 @@ export function LimitPicker({
   const quote = ecb && allowed ? quoteDeposit(limitUsdCents, terms, ecb) : null;
   const usd = (cents: number) => formatMoney(cents, "USD", locale);
   const eur = (cents: number) => formatMoney(cents, "EUR", locale, { withCents: true });
-  const carsAtOnce = activeLotsCountFor(
-    currentLimitUsdCents + limitUsdCents,
-    presets,
-    null,
-    defaultActiveLotsCount,
-  );
 
   const choice: LimitChoice = preset
     ? { planId: preset.planId }
@@ -113,11 +103,6 @@ export function LimitPicker({
               <span>
                 <span className="bas-label block">{m.limit}</span>
                 <span className="bas-fig">{usd(option.limitUsdCents)}</span>
-              </span>
-              <span className="text-body-s text-ink-muted">
-                {option.activeLotsCountLimit === null
-                  ? m.noCap
-                  : fill(m.carsAtOnce, { count: option.activeLotsCountLimit })}
               </span>
               {presetQuote && (
                 <span className="bas-num text-body-strong">
@@ -170,7 +155,7 @@ export function LimitPicker({
             }}
           />
         </div>
-        <dl className="m-0 grid gap-4 border-t border-line pt-4 sm:grid-cols-2 lg:grid-cols-4">
+        <dl className="m-0 grid gap-4 border-t border-line pt-4 sm:grid-cols-3">
           <Figure label={fill(m.depositPercent, { percent: terms.percent })}>
             {quote ? usd(quote.depositUsdCents) : "—"}
           </Figure>
@@ -186,7 +171,6 @@ export function LimitPicker({
           >
             {quote ? `$1 = €${formatExchangeRate(quote.appliedRate, locale)}` : "—"}
           </Figure>
-          <Figure label={m.carsLabel}>{carsAtOnce === null ? m.noCap : carsAtOnce}</Figure>
           <Figure label={m.youPay} large>
             {quote ? eur(quote.amountEurCents) : "—"}
           </Figure>

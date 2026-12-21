@@ -11,7 +11,6 @@ import { formatMoney } from "@/lib/money";
 export interface BidderView {
   status: "none" | "setting_up" | "ready" | "off";
   availableUsdCents: number;
-  activeLotsCount: number | null;
 }
 
 interface BidPanelProps {
@@ -56,7 +55,6 @@ export function BidPanel({ locale, t, lot, now, bidder, lotLinkTemplate, example
           <dl className="m-0 grid gap-1.5 text-sm">
             <Row label={L.available}>{usd(Math.max(0, bidder.availableUsdCents))}</Row>
             <Row label={L.largestBid}>{usd(Math.max(0, bidder.availableUsdCents))}</Row>
-            <Row label={L.carsAtOnce}>{bidder.activeLotsCount ?? L.noCap}</Row>
           </dl>
           <a
             className="bas-btn bas-btn--bid bas-btn--block h-[52px] gap-2 text-base"

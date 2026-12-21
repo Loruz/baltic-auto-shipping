@@ -1,10 +1,4 @@
-import {
-  activeLotsCountFor,
-  checkLimitAmount,
-  depositOffer,
-  quoteDeposit,
-  type DepositOffer,
-} from "@bas/billing";
+import { checkLimitAmount, depositOffer, quoteDeposit, type DepositOffer } from "@bas/billing";
 import { onboardingStatus, type OnboardingStatus } from "@bas/customers";
 import type { Locale, Messages } from "@bas/i18n";
 import { kycSummary, type KycSummary } from "@bas/kyc";
@@ -207,18 +201,7 @@ export default async function GetAccessPage({
           )}
         </div>
 
-        <Summary
-          locale={locale}
-          t={t}
-          offer={offer}
-          selection={selection}
-          carsAtOnce={activeLotsCountFor(
-            offer.currentLimitUsdCents + selection.limitUsdCents,
-            offer.presets,
-            null,
-            offer.defaultActiveLotsCount,
-          )}
-        />
+        <Summary locale={locale} t={t} offer={offer} selection={selection} />
       </div>
     </div>
   );
@@ -413,13 +396,11 @@ function Summary({
   t,
   offer,
   selection,
-  carsAtOnce,
 }: {
   locale: Locale;
   t: Messages;
   offer: DepositOffer;
   selection: ReturnType<typeof selectedLimit>;
-  carsAtOnce: number | null;
 }) {
   const usd = (cents: number) => formatMoney(cents, "USD", locale);
   const { quote } = selection;
@@ -434,9 +415,6 @@ function Summary({
         </h2>
         <div className="bas-fig bas-fig--xl">{usd(selection.limitUsdCents)}</div>
         <dl className="m-0 grid gap-2 text-body-s">
-          <SummaryRow label={t.plans.carsLabel}>
-            {carsAtOnce === null ? t.plans.noCap : carsAtOnce}
-          </SummaryRow>
           {quote && (
             <>
               <SummaryRow label={fill(t.plans.depositPercent, { percent: offer.terms.percent })}>

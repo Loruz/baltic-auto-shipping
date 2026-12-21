@@ -1,16 +1,20 @@
 /**
  * The BidManager public API, reduced to what the platform uses (plan §4.4,
- * docs/phase-0/bidmanager-api.md). Amounts are whole US dollars (plan §10 E1).
+ * docs/phase-0/bidmanager-api.md). Amounts are whole units of the lot's currency, USD for the US
+ * accounts we assign; `null` means no limit (plan §10 E1).
  */
 
-/** The three limits BidManager enforces on a customer's bids. */
+/**
+ * The limits BidManager enforces on a customer's bids. We set only the total (answers 3 and 13);
+ * the other two are always sent as `null`, so a limit someone set by hand doesn't linger.
+ */
 export interface BmBidLimits {
   /** The largest bid on one lot. */
-  perLotAmountLimit: number;
-  /** All open bids together. */
-  activeLotsAmountLimit: number;
-  /** How many lots at once; left out for no cap. */
-  activeLotsCountLimit?: number;
+  perLotAmountLimit: number | null;
+  /** All open bids and won lots with an unpaid invoice, together. */
+  activeLotsAmountLimit: number | null;
+  /** How many lots at once. */
+  activeLotsCountLimit: number | null;
 }
 
 export interface BmCustomerInput {
@@ -82,8 +86,11 @@ export type BiddingProviderName = (typeof BIDDING_PROVIDERS)[number];
 
 export interface BiddingProvider {
   readonly name: BiddingProviderName;
-  /** Pages through GET /customers: the API has no search by email (plan §4.4 step 1). */
-  findCustomerByEmail(email: string): Promise<BmCustomer | null>;
+  /**
+   * The customer whose BidManager ID or login code is `idOrCode`, for staff linking an account by
+   * hand. Pages through GET /customers: the API has no search.
+   */
+  findCustomer(idOrCode: string): Promise<BmCustomer | null>;
   createCustomer(input: BmCustomerInput): Promise<BmCustomer>;
   /** Sends the whole switch and limits every time: a partial update could leave old limits. */
   updateCustomer(id: string, update: { active: boolean; bidLimits: BmBidLimits }): Promise<void>;
