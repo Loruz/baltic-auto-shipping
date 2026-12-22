@@ -213,8 +213,13 @@ describe.skipIf(!baseUrl)("outbox.send against Postgres", () => {
           })),
         )
         .returning();
-    /** In these tests a claim counts as stuck after 300 ms instead of 10 min. */
-    const STUCK = { stuckAfterMs: 300 };
+    /**
+     * In these tests a claim counts as stuck after 1.5 s instead of 10 min. The pauses below keep
+     * over a second between a check and the stuck time: on CI every package's tests share one
+     * database, and a 100 ms margin was once eaten by slow queries.
+     */
+    const STUCK_MS = 1_500;
+    const STUCK = { stuckAfterMs: STUCK_MS };
     const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
     it("renews each row's claim before sending it, so a long batch isn't taken over", async () => {
@@ -222,11 +227,11 @@ describe.skipIf(!baseUrl)("outbox.send against Postgres", () => {
       const gate = gatedEmail();
       const first = sendOutbox(db, senders, STUCK);
       await gate.arrived("a@b.lt");
-      await pause(200);
+      await pause(1_300);
       gate.release("a@b.lt");
       await gate.arrived("b@b.lt");
-      // 400 ms since the batch was claimed, but only 200 since this row's claim was renewed.
-      await pause(200);
+      // Over 1.5 s since the batch was claimed, but only 0.3 s since this row's claim was renewed.
+      await pause(300);
       expect(await sendOutbox(db, senders, STUCK)).toMatchObject({ unstuck: 0, sent: 0 });
       gate.release("b@b.lt");
       expect(await first).toMatchObject({ sent: 2 });
@@ -239,7 +244,7 @@ describe.skipIf(!baseUrl)("outbox.send against Postgres", () => {
       const slow = sendOutbox(db, senders, STUCK);
       await gate.arrived("a@b.lt");
       // The first send hangs past the stuck time: another run takes both rows over.
-      await pause(400);
+      await pause(STUCK_MS + 300);
       senders.email = async (m) => void emails.push(m);
       expect(await sendOutbox(db, senders, STUCK)).toMatchObject({ unstuck: 2, sent: 2 });
       gate.release("a@b.lt");
@@ -259,7 +264,7 @@ describe.skipIf(!baseUrl)("outbox.send against Postgres", () => {
       };
       const slow = sendOutbox(db, senders, STUCK);
       await gate.arrived("a@b.lt");
-      await pause(400);
+      await pause(STUCK_MS + 300);
       senders.email = async (m) => void emails.push(m);
       await sendOutbox(db, senders, STUCK);
       gate.release("a@b.lt");
