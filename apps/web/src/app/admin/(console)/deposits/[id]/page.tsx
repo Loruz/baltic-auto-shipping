@@ -5,17 +5,29 @@ import {
   type OpenCommitments,
 } from "@bas/billing";
 import { adminWonCars, freshCommitments, openCommitments } from "@bas/bidmanager";
+import type { Locale } from "@bas/i18n";
+import { ChevronRight } from "lucide-react";
+import type { Route } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { randomUUID } from "node:crypto";
 import { AdminNotice } from "@/components/admin/AdminNotice";
-import { DEPOSIT_STATUS, paymentMethodLabel } from "@/components/admin/deposit-labels";
+import { DEPOSIT_TONE, paymentMethodKey } from "@/components/admin/deposit-labels";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { bidCarTitle } from "@/lib/catalogue";
+import { fill } from "@/lib/fill";
 import { formatDateTime, formatExchangeRate, formatMoney } from "@/lib/money";
 import {
   cancelRefundAction,
@@ -23,21 +35,18 @@ import {
   recordManualRefundAction,
   refundDepositAction,
 } from "@/server/admin-actions";
+import { adminI18n, type AdminMessages } from "@/server/admin-i18n";
 import { getDb } from "@/server/db";
 import { getBiddingProvider } from "@/server/providers";
 import { requireAdmin } from "@/server/session";
 
-type Transaction = AdminDepositDetail["transactions"][number];
-
-const KIND: Record<Transaction["kind"], string> = {
-  payment: "Payment",
-  refund: "Refund",
-  forfeit: "Forfeit",
-  apply_to_purchase: "Applied to car price",
-};
-
-const eur = (cents: number) => formatMoney(cents, "EUR", "en", { withCents: true });
-const usd = (cents: number) => formatMoney(cents, "USD", "en");
+/** Amounts and dates in the staff member's console language. */
+interface Format {
+  locale: Locale;
+  eur: (cents: number) => string;
+  usd: (cents: number) => string;
+  when: (date: Date) => string;
+}
 
 export default async function DepositPage({
   params,
@@ -49,227 +58,279 @@ export default async function DepositPage({
   const { db } = getDb();
   const deposit = /^\d+$/.test(id) ? await adminDepositDetail(db, Number(id)) : null;
   if (!deposit) notFound();
-  const [commitments, openCars] = await Promise.all([
+  const [{ locale, t }, commitments, openCars, hold] = await Promise.all([
+    adminI18n(),
     openCommitments(db, deposit.userId),
     adminWonCars(db, { open: true, userId: deposit.userId }),
+    refundHoldNow(db, deposit),
   ]);
-  const hold = await refundHoldNow(db, deposit);
-
+  const d = t.deposits;
+  const f: Format = {
+    locale,
+    eur: (cents) => formatMoney(cents, "EUR", locale, { withCents: true }),
+    usd: (cents) => formatMoney(cents, "USD", locale),
+    when: (date) => formatDateTime(date, locale),
+  };
   const canAct = deposit.status === "succeeded" && deposit.remainingEurCents > 0;
 
   return (
-    <section className="max-w-5xl space-y-6">
-      <div className="space-y-1">
-        <Link href="/admin/deposits" className="text-body-s text-brand underline">
-          ← Deposits
+    <div className="flex flex-col gap-6">
+      <nav aria-label={d.back} className="flex items-center gap-1.5 text-body-s text-ink-muted">
+        <Link href="/admin/deposits" className="text-brand hover:underline">
+          {d.back}
         </Link>
-        <h1 className="text-heading-l">
-          Deposit #{deposit.id} · {deposit.customerName}
-        </h1>
-        <p className="text-ink-muted">{deposit.customerEmail}</p>
+        <ChevronRight className="size-3.5" aria-hidden />
+        <span aria-current="page">#{deposit.id}</span>
+      </nav>
+      <div className="flex flex-col gap-1">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h1 className="text-heading-l">
+            {fill(d.heading, { id: deposit.id, name: deposit.customerName })}
+          </h1>
+          <Badge variant={DEPOSIT_TONE[deposit.status]}>{t.depositStatus[deposit.status]}</Badge>
+        </div>
+        <p className="text-body text-ink-muted">
+          {deposit.customerEmail} ·{" "}
+          <Link
+            href={`/admin/customers/${encodeURIComponent(deposit.userId)}` as Route}
+            className="font-semibold text-brand hover:underline"
+          >
+            {d.openCustomer}
+          </Link>
+        </p>
       </div>
       <AdminNotice error={error} done={done} />
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card className="[--card-spacing:--spacing(6)]">
-          <CardHeader>
-            <CardTitle>
-              <h2>Summary</h2>
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2">
-              <dt className="text-ink-muted">Limit</dt>
-              <dd>
-                {usd(deposit.grantsLimitUsdCents)}
-                {deposit.planName && ` (${deposit.planName})`}
-              </dd>
-              <dt className="text-ink-muted">Price</dt>
-              <dd>{priceLine(deposit)}</dd>
-              {deposit.manualReference && (
-                <>
-                  <dt className="text-ink-muted">Reference</dt>
-                  <dd>{deposit.manualReference}</dd>
-                </>
-              )}
-              <dt className="text-ink-muted">Method</dt>
-              <dd>{paymentMethodLabel(deposit)}</dd>
-              <dt className="text-ink-muted">Status</dt>
-              <dd>{DEPOSIT_STATUS[deposit.status]}</dd>
-              <dt className="text-ink-muted">Date</dt>
-              <dd>{formatDateTime(deposit.succeededAt ?? deposit.createdAt, "en")}</dd>
-              <dt className="text-ink-muted">Left on deposit</dt>
-              <dd className="text-body-strong">{eur(deposit.remainingEurCents)}</dd>
-              <dt className="text-ink-muted">Payment ID</dt>
-              <dd className="font-mono text-body-s break-all">{deposit.paymentObjectId ?? "–"}</dd>
-            </dl>
-          </CardContent>
-        </Card>
-
-        <Card className="[--card-spacing:--spacing(6)]">
-          <CardHeader>
-            <CardTitle>
-              <h2>Actions</h2>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            {deposit.pendingRefunds.map((request) => (
-              <PendingRefund
-                key={request.idempotencyKey}
-                depositId={deposit.id}
-                request={request}
-                hold={hold}
-              />
-            ))}
-            {!canAct ? (
-              <p className="text-ink-muted">
-                Nothing can be refunded, forfeited or applied: the deposit is not paid or nothing is
-                left on it.
-              </p>
-            ) : (
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+        <section className="flex min-w-0 flex-col gap-4 rounded-lg border border-line bg-surface-raised p-5">
+          <h2 className="text-heading-s">{d.summary}</h2>
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2 text-body">
+            <dt className="text-ink-muted">{d.limit}</dt>
+            <dd>
+              {f.usd(deposit.grantsLimitUsdCents)}
+              {deposit.planName && ` (${deposit.planName})`}
+            </dd>
+            <dt className="text-ink-muted">{d.price}</dt>
+            <dd>{priceLine(deposit, t, f)}</dd>
+            {deposit.manualReference && (
               <>
-                <form action={refundDepositAction} className="space-y-3">
-                  <h3 className="text-heading-s">Refund to the customer</h3>
-                  <p className="text-body-s text-ink-muted">
-                    The limit goes down in BidManager first. The money is sent once BidManager
-                    confirms
-                    {deposit.paymentMethod === "manual"
-                      ? "; you then return it outside Stripe and record it here."
-                      : ", usually within a minute."}
-                  </p>
-                  <RefundBlockers commitments={commitments} />
-                  <Hidden depositId={deposit.id} />
-                  <AmountField id="refund-amount" left={deposit.remainingEurCents} />
-                  <Button disabled={commitments.unsettledWonCars > 0}>Start refund</Button>
-                </form>
-
-                <form action={deductDepositAction} className="space-y-3 border-t border-line pt-6">
-                  <h3 className="text-heading-s">Keep money from the deposit</h3>
-                  <Hidden depositId={deposit.id} />
-                  <fieldset className="flex flex-wrap gap-4">
-                    <legend className="sr-only">What the money is for</legend>
-                    <label className="flex items-center gap-2">
-                      <input type="radio" name="kind" value="forfeit" defaultChecked />
-                      Forfeit (auction penalty)
-                    </label>
-                    <label className="flex items-center gap-2">
-                      <input type="radio" name="kind" value="apply_to_purchase" />
-                      Apply to car price
-                    </label>
-                  </fieldset>
-                  <AmountField id="deduct-amount" left={deposit.remainingEurCents} />
-                  {openCars.length > 0 && (
-                    <div className="space-y-1">
-                      <Label htmlFor="deduct-car">Won car it covers (forfeit only)</Label>
-                      <select
-                        id="deduct-car"
-                        name="wonCarId"
-                        className="h-9 w-full rounded-md border border-line bg-surface px-2"
-                        defaultValue=""
-                      >
-                        <option value="">None</option>
-                        {openCars.map((car) => (
-                          <option key={car.id} value={car.id}>
-                            {bidCarTitle(car, `${car.provider} lot ${car.lotNumber}`)} ·{" "}
-                            {usd(car.bidUsdCents)}
-                          </option>
-                        ))}
-                      </select>
-                      <p className="text-body-s text-ink-muted">
-                        The car is closed and stops holding the customer&apos;s limit.
-                      </p>
-                    </div>
-                  )}
-                  <div className="space-y-1">
-                    <Label htmlFor="deduct-reason">Reason</Label>
-                    <Input
-                      id="deduct-reason"
-                      name="reason"
-                      required
-                      placeholder="e.g. Copart late payment, lot 12345678"
-                    />
-                  </div>
-                  <Button variant="outline">Record</Button>
-                </form>
+                <dt className="text-ink-muted">{d.reference}</dt>
+                <dd>{deposit.manualReference}</dd>
               </>
             )}
-          </CardContent>
-        </Card>
+            <dt className="text-ink-muted">{d.method}</dt>
+            <dd>{t.paymentMethod[paymentMethodKey(deposit)]}</dd>
+            <dt className="text-ink-muted">{d.date}</dt>
+            <dd>{f.when(deposit.succeededAt ?? deposit.createdAt)}</dd>
+            <dt className="text-ink-muted">{d.left}</dt>
+            <dd className="text-body-strong tabular-nums">{f.eur(deposit.remainingEurCents)}</dd>
+            <dt className="text-ink-muted">{d.paymentId}</dt>
+            <dd className="font-mono text-body-s break-all">{deposit.paymentObjectId ?? "–"}</dd>
+          </dl>
+        </section>
+
+        <section className="flex min-w-0 flex-col gap-6 rounded-lg border border-line bg-surface-raised p-5">
+          <h2 className="text-heading-s">{d.actions}</h2>
+          {deposit.pendingRefunds.map((request) => (
+            <PendingRefund
+              key={request.idempotencyKey}
+              depositId={deposit.id}
+              request={request}
+              hold={hold}
+              t={t}
+              f={f}
+            />
+          ))}
+          {!canAct ? (
+            <NoActions deposit={deposit} t={t} f={f} />
+          ) : (
+            <>
+              <form action={refundDepositAction} className="flex flex-col gap-3">
+                <h3 className="text-body-strong">{d.refundTitle}</h3>
+                <p className="text-body-s text-ink-muted">
+                  {deposit.paymentMethod === "manual" ? d.refundTextManual : d.refundText}
+                </p>
+                <RefundBlockers commitments={commitments} t={t} f={f} />
+                <Hidden depositId={deposit.id} />
+                <AmountField id="refund-amount" left={deposit.remainingEurCents} t={t} f={f} />
+                <Button
+                  size="sm"
+                  className="self-start"
+                  disabled={commitments.unsettledWonCars > 0}
+                >
+                  {d.startRefund}
+                </Button>
+              </form>
+
+              <form
+                action={deductDepositAction}
+                className="flex flex-col gap-3 border-t border-line pt-6"
+              >
+                <h3 className="text-body-strong">{d.keepTitle}</h3>
+                <Hidden depositId={deposit.id} />
+                <fieldset className="flex flex-wrap gap-4 text-body">
+                  <legend className="sr-only">{d.purpose}</legend>
+                  <label className="flex items-center gap-2">
+                    <input type="radio" name="kind" value="forfeit" defaultChecked />
+                    {d.forfeit}
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <input type="radio" name="kind" value="apply_to_purchase" />
+                    {d.applyToPurchase}
+                  </label>
+                </fieldset>
+                <AmountField id="deduct-amount" left={deposit.remainingEurCents} t={t} f={f} />
+                {openCars.length > 0 && (
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="deduct-car">{d.carLabel}</Label>
+                    <select
+                      id="deduct-car"
+                      name="wonCarId"
+                      className="h-9 w-full rounded-md border border-line-strong bg-surface-raised px-2 text-body"
+                      defaultValue=""
+                    >
+                      <option value="">{d.none}</option>
+                      {openCars.map((car) => (
+                        <option key={car.id} value={car.id}>
+                          {bidCarTitle(
+                            car,
+                            fill(t.wonCars.lot, { provider: car.provider, lot: car.lotNumber }),
+                          )}{" "}
+                          · {f.usd(car.bidUsdCents)}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-body-s text-ink-muted">{d.carNote}</p>
+                  </div>
+                )}
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="deduct-reason">{d.reason}</Label>
+                  <Input
+                    id="deduct-reason"
+                    name="reason"
+                    required
+                    placeholder={d.reasonPlaceholder}
+                  />
+                </div>
+                <Button variant="outline" size="sm" className="self-start">
+                  {d.record}
+                </Button>
+              </form>
+            </>
+          )}
+        </section>
       </div>
 
-      <Card className="[--card-spacing:--spacing(6)]">
-        <CardHeader>
-          <CardTitle>
-            <h2>History</h2>
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="overflow-x-auto">
-          {deposit.transactions.length === 0 ? (
-            <p className="text-ink-muted">No money has moved yet.</p>
-          ) : (
-            <table className="w-full text-left text-body">
-              <thead className="text-label text-ink-muted">
-                <tr className="border-b border-line">
-                  <th className="py-2 pr-4 font-normal">Date</th>
-                  <th className="py-2 pr-4 font-normal">What</th>
-                  <th className="py-2 pr-4 text-right font-normal">Amount</th>
-                  <th className="py-2 pr-4 font-normal">By</th>
-                  <th className="py-2 font-normal">Reason / reference</th>
-                </tr>
-              </thead>
-              <tbody>
-                {deposit.transactions.map((t) => (
-                  <tr key={t.id} className="border-b border-line last:border-0">
-                    <td className="py-2 pr-4 whitespace-nowrap">
-                      {formatDateTime(t.createdAt, "en")}
-                    </td>
-                    <td className="py-2 pr-4">{KIND[t.kind]}</td>
-                    <td className="py-2 pr-4 text-right whitespace-nowrap">
-                      {t.kind === "payment" ? "+" : "−"}
-                      {eur(t.amountEurCents)}
-                    </td>
-                    <td className="py-2 pr-4">
-                      {t.createdBy ??
-                        (t.origin === "stripe_dashboard" ? "Stripe dashboard" : "Payment provider")}
-                    </td>
-                    <td className="py-2">
-                      {t.reason}
-                      {t.stripeObjectId && (
-                        <span className="block font-mono text-body-s text-ink-muted">
-                          {t.stripeObjectId}
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </CardContent>
-      </Card>
-    </section>
+      <section className="overflow-hidden rounded-lg border border-line bg-surface-raised">
+        <h2 className="border-b border-line px-5 py-4 text-heading-s">{d.history}</h2>
+        {deposit.transactions.length === 0 ? (
+          <p className="px-5 py-4 text-body text-ink-muted">{d.historyEmpty}</p>
+        ) : (
+          <Table className="min-w-[720px]">
+            <TableHeader>
+              <TableRow className="bg-surface-sunken text-label text-ink-muted uppercase hover:bg-surface-sunken">
+                <TableHead className="px-5">{d.colDate}</TableHead>
+                <TableHead className="px-5">{d.colWhat}</TableHead>
+                <TableHead className="px-5 text-right">{d.colAmount}</TableHead>
+                <TableHead className="px-5">{d.colBy}</TableHead>
+                <TableHead className="px-5">{d.colReason}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody className="text-body">
+              {deposit.transactions.map((tx) => (
+                <TableRow key={tx.id}>
+                  <TableCell className="px-5 py-3 whitespace-nowrap text-ink-muted">
+                    {f.when(tx.createdAt)}
+                  </TableCell>
+                  <TableCell className="px-5">{d.kinds[tx.kind]}</TableCell>
+                  <TableCell className="px-5 text-right tabular-nums">
+                    {tx.kind === "payment" ? "+" : "−"}
+                    {f.eur(tx.amountEurCents)}
+                  </TableCell>
+                  <TableCell className="px-5">
+                    {tx.createdBy ??
+                      (tx.origin === "stripe_dashboard" ? d.byStripeDashboard : d.byProvider)}
+                  </TableCell>
+                  <TableCell className="px-5 whitespace-normal">
+                    {tx.reason}
+                    {tx.stripeObjectId && (
+                      <span className="block font-mono text-body-s text-ink-subtle">
+                        {tx.stripeObjectId}
+                      </span>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </section>
+    </div>
   );
 }
 
-/** "$1,000 × 0.969 (ECB 0.95 + 2%) = €969.00", or the amount of a manual payment. */
-function priceLine(deposit: AdminDepositDetail): string {
-  if (!deposit.appliedRate || !deposit.ecbRate) {
-    return `${eur(deposit.amountEurCents)} received outside Stripe`;
+/** Why there is nothing to do on this deposit, and what happens next on its own. */
+function NoActions({
+  deposit,
+  t,
+  f,
+}: {
+  deposit: AdminDepositDetail;
+  t: AdminMessages;
+  f: Format;
+}) {
+  const d = t.deposits;
+  if (deposit.status === "pending" && deposit.paymentMethod === "bank_transfer") {
+    return (
+      <div className="flex flex-col gap-2 text-body">
+        <p>{fill(d.awaitingTransfer, { amount: f.eur(deposit.amountEurCents) })}</p>
+        <p className="text-body-s text-ink-muted">{d.awaitingTransferManual}</p>
+        <Button asChild variant="outline" size="sm" className="self-start">
+          <Link href="/admin/deposits">{d.recordManual}</Link>
+        </Button>
+      </div>
+    );
   }
-  const rate = formatExchangeRate(deposit.appliedRate, "en");
-  const ecb = formatExchangeRate(deposit.ecbRate, "en");
-  return `${usd(deposit.depositUsdCents)} × ${rate} (ECB ${ecb} + ${deposit.fxMarginPercent}%) = ${eur(deposit.amountEurCents)}`;
+  const text =
+    deposit.status === "pending"
+      ? d.awaitingCheckout
+      : deposit.status === "failed" || deposit.status === "canceled"
+        ? d.notPaid
+        : d.nothingLeft;
+  return <p className="text-body text-ink-muted">{text}</p>;
+}
+
+/** "$1,000 × 0.969 (ECB 0.95 + 2%) = €969.00", or the amount of a manual payment. */
+function priceLine(deposit: AdminDepositDetail, t: AdminMessages, f: Format): string {
+  if (!deposit.appliedRate || !deposit.ecbRate) {
+    return fill(t.deposits.priceManual, { amount: f.eur(deposit.amountEurCents) });
+  }
+  return fill(t.deposits.priceLine, {
+    usd: f.usd(deposit.depositUsdCents),
+    rate: formatExchangeRate(deposit.appliedRate, f.locale),
+    ecb: formatExchangeRate(deposit.ecbRate, f.locale),
+    margin: deposit.fxMarginPercent ?? "",
+    eur: f.eur(deposit.amountEurCents),
+  });
 }
 
 /** Plan §4.6: what stops a refund now, from BidManager's bids and won cars. */
-function RefundBlockers({ commitments }: { commitments: OpenCommitments }) {
+function RefundBlockers({
+  commitments,
+  t,
+  f,
+}: {
+  commitments: OpenCommitments;
+  t: AdminMessages;
+  f: Format;
+}) {
   if (commitments.unsettledWonCars === 0 && commitments.activeBidsUsdCents === 0) return null;
   return (
     <Alert variant="warning">
       <AlertDescription>
         {commitments.unsettledWonCars > 0
-          ? `${commitments.unsettledWonCars} won car(s) not settled yet: settle or close them first.`
-          : `Active bids total ${usd(commitments.activeBidsUsdCents)}. A refund must leave at least that much limit; a full refund needs no active bids.`}
+          ? fill(t.deposits.blockCars, { count: commitments.unsettledWonCars })
+          : fill(t.deposits.blockBids, { amount: f.usd(commitments.activeBidsUsdCents) })}
       </AlertDescription>
     </Alert>
   );
@@ -301,31 +362,20 @@ async function refundHoldNow(
   }
 }
 
-const HOLD: Record<NonNullable<Hold>, string> = {
-  REFUND_BLOCKED_WON_CARS:
-    "Held: the customer won a car that is not settled yet. Don't send the money: settle the car, or cancel the refund.",
-  REFUND_BLOCKED_ACTIVE_BIDS:
-    "Held: the customer's active bids need more limit than this refund leaves. Don't send the money until those auctions end, or cancel the refund.",
-  BIDMANAGER_UNREACHABLE:
-    "Couldn't read the customer's bids from BidManager. Don't send the money yet; reload the page in a minute.",
-};
-
-const STAGE: Record<AdminDepositDetail["pendingRefunds"][number]["stage"], string> = {
-  waiting_for_bidmanager: "Waiting for BidManager to confirm the lower limit.",
-  sending: "BidManager confirmed. Sending the refund to the payment provider.",
-  record_manual_refund:
-    "BidManager confirmed. Return the money outside Stripe, then record it with the bank reference.",
-};
-
 function PendingRefund({
   depositId,
   request,
   hold,
+  t,
+  f,
 }: {
   depositId: number;
   request: AdminDepositDetail["pendingRefunds"][number];
   hold: Hold;
+  t: AdminMessages;
+  f: Format;
 }) {
+  const d = t.deposits;
   const held = hold && !request.sentAt && request.stage !== "waiting_for_bidmanager";
   const fields = (
     <>
@@ -335,20 +385,17 @@ function PendingRefund({
   );
   return (
     <Alert variant="warning">
-      <AlertDescription className="space-y-3">
+      <AlertDescription className="flex flex-col gap-3">
         <p>
-          Refund of {eur(request.amountEurCents)} started {formatDateTime(request.createdAt, "en")}.{" "}
-          {request.sentAt
-            ? "Sent; waiting for the payment provider."
-            : held
-              ? HOLD[hold]
-              : STAGE[request.stage]}{" "}
-          That amount is held back.
+          {fill(d.pendingStarted, {
+            amount: f.eur(request.amountEurCents),
+            date: f.when(request.createdAt),
+          })}{" "}
+          {request.sentAt ? d.sentWaiting : held ? d.hold[hold] : d.stage[request.stage]}{" "}
+          {d.heldBack}
         </p>
         {held && request.stage === "record_manual_refund" && (
-          <p className="text-body-s">
-            Already sent the money? Record it with the bank reference so the ledger matches.
-          </p>
+          <p className="text-body-s">{d.alreadySent}</p>
         )}
         {request.stage === "record_manual_refund" && (
           <form action={recordManualRefundAction} className="flex flex-wrap gap-2">
@@ -356,18 +403,18 @@ function PendingRefund({
             <Input
               name="reference"
               required
-              aria-label="Bank reference"
-              placeholder="Bank reference"
-              className="max-w-xs"
+              aria-label={d.bankReference}
+              placeholder={d.bankReference}
+              className="h-9 max-w-xs"
             />
-            <Button size="sm">Record refund</Button>
+            <Button size="sm">{d.recordRefund}</Button>
           </form>
         )}
         {!request.sentAt && (
           <form action={cancelRefundAction}>
             {fields}
             <Button size="sm" variant="outline">
-              Cancel refund
+              {d.cancelRefund}
             </Button>
           </form>
         )}
@@ -386,12 +433,27 @@ function Hidden({ depositId }: { depositId: number }) {
   );
 }
 
-function AmountField({ id, left }: { id: string; left: number }) {
+function AmountField({
+  id,
+  left,
+  t,
+  f,
+}: {
+  id: string;
+  left: number;
+  t: AdminMessages;
+  f: Format;
+}) {
   return (
-    <div className="space-y-1">
-      <Label htmlFor={id}>Amount in EUR</Label>
-      <Input id={id} name="amount" inputMode="decimal" placeholder={`All: ${eur(left)}`} />
-      <p className="text-body-s text-ink-muted">Leave empty for everything left on the deposit.</p>
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={id}>{t.deposits.amount}</Label>
+      <Input
+        id={id}
+        name="amount"
+        inputMode="decimal"
+        placeholder={fill(t.deposits.amountAll, { amount: f.eur(left) })}
+      />
+      <p className="text-body-s text-ink-muted">{t.deposits.amountHelp}</p>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { messages } from "@bas/i18n";
+import type { Messages } from "@bas/i18n";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -17,12 +17,18 @@ import { SubmitButton } from "@/components/auth/SubmitButton";
 type Values = { code: string };
 
 /** Second step of staff sign-in: a code from the authenticator app, or a backup code. */
-export function TwoFactorVerifyForm() {
+export function TwoFactorVerifyForm({
+  t,
+  validation,
+}: {
+  t: Messages["admin"]["auth"];
+  validation: Messages["validation"];
+}) {
   const router = useRouter();
   const [useBackup, setUseBackup] = useState(false);
   const [failed, setFailed] = useState(false);
   const form = useForm<Values>({
-    resolver: zodResolver((useBackup ? backupCodeSchema : totpSchema)(messages.en.validation)),
+    resolver: zodResolver((useBackup ? backupCodeSchema : totpSchema)(validation)),
     defaultValues: { code: "" },
   });
 
@@ -43,11 +49,11 @@ export function TwoFactorVerifyForm() {
   }
 
   return (
-    <AuthCard title="Two-factor check">
+    <AuthCard title={t.twoFactorTitle}>
       <div className="space-y-6">
         {failed && (
           <Alert variant="destructive">
-            <AlertDescription>That code didn&apos;t work. Try again.</AlertDescription>
+            <AlertDescription>{t.codeFailed}</AlertDescription>
           </Alert>
         )}
         <form onSubmit={form.handleSubmit(onSubmit)} noValidate>
@@ -56,17 +62,17 @@ export function TwoFactorVerifyForm() {
               key={useBackup ? "backup" : "totp"}
               control={form.control}
               name="code"
-              label={useBackup ? "Backup code" : "6-digit code from your authenticator app"}
+              label={useBackup ? t.backupCode : t.totpLabel}
               autoComplete="one-time-code"
               inputMode={useBackup ? "text" : "numeric"}
               className="text-data"
               autoFocus
             />
-            <SubmitButton pending={form.formState.isSubmitting}>Verify</SubmitButton>
+            <SubmitButton pending={form.formState.isSubmitting}>{t.verify}</SubmitButton>
           </FieldGroup>
         </form>
         <Button type="button" variant="link" className="h-auto px-0" onClick={toggle}>
-          {useBackup ? "Use the authenticator app" : "Use a backup code"}
+          {useBackup ? t.useApp : t.useBackup}
         </Button>
       </div>
     </AuthCard>

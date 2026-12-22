@@ -27,6 +27,14 @@ export function formatMoney(
   }).format(cents / 100);
 }
 
+/** "pirmadienis, 2026 m. gruodžio 22 d." / "Monday 22 December 2026", in Vilnius. */
+export function formatLongDate(date: Date, locale: Locale): string {
+  return new Intl.DateTimeFormat(LOCALE_TAGS[locale], {
+    dateStyle: "full",
+    timeZone: "Europe/Vilnius",
+  }).format(date);
+}
+
 export function formatDate(date: Date, locale: Locale): string {
   return new Intl.DateTimeFormat(LOCALE_TAGS[locale], {
     dateStyle: "medium",

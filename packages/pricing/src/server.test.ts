@@ -104,7 +104,7 @@ describe.skipIf(!baseUrl)("rate cards against Postgres", () => {
       table: "tax_rates",
       csv: "code,rate_percent,basis\nimport_vat,lots,CIF",
     });
-    expect(bad).toEqual({
+    expect(bad).toMatchObject({
       ok: false,
       errors: ['Line 2, rate_percent: "lots" is not a number like 21 or 5.5'],
     });

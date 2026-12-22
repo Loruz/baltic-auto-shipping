@@ -5,7 +5,7 @@
  */
 import type { Db } from "@bas/db";
 import { syncRuns } from "@bas/db/schema";
-import { and, gte, ne, sql } from "drizzle-orm";
+import { and, eq, gte, ne, sql } from "drizzle-orm";
 import { REFRESH_RESET } from "./sync.ts";
 import type { ProviderQuota } from "./types.ts";
 
@@ -109,4 +109,13 @@ export function quotaOutlook(
     atPeriodEnd,
     fits: atPeriodEnd === null || !quota ? null : atPeriodEnd <= quota.limit,
   };
+}
+
+/** When the lot sync last finished without an error, or null if it never has (admin overview). */
+export async function lastSuccessfulSync(db: Db): Promise<Date | null> {
+  const [row] = await db
+    .select({ at: sql<Date | null>`max(${syncRuns.finishedAt})` })
+    .from(syncRuns)
+    .where(eq(syncRuns.status, "succeeded"));
+  return row?.at ? new Date(row.at) : null;
 }

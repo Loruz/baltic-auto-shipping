@@ -2,7 +2,7 @@
  * The BidManager integration against a real, freshly migrated Postgres and the fake BidManager
  * (plan §4.4, §4.5, §7.1 M6–M7).
  */
-import { recordManualPayment } from "@bas/billing";
+import { billingOverview, recordManualPayment } from "@bas/billing";
 import { setSuspended } from "@bas/customers";
 import { createDb, type Db } from "@bas/db";
 import {
@@ -31,6 +31,8 @@ import {
   requestAuctionAccess,
   biddingAccess,
   bidsAndCars,
+  biddingOverview,
+  customerTable,
   fakeMarkInvoice,
   fakePlaceBid,
   fakeWinLot,
@@ -752,5 +754,43 @@ describe.skipIf(!baseUrl)("BidManager integration against Postgres", () => {
       .where(eq(accessRequests.id, requestId));
     expect(request).toMatchObject({ status: "granted", grantedAccountId: "fake-copart-usa" });
     expect(await messages(userId, "customer.access_granted")).toHaveLength(1);
+  });
+  it("the admin overview counts what needs attention; the customer table shows each state", async () => {
+    const [bidsBefore, moneyBefore] = await Promise.all([biddingOverview(db), billingOverview(db)]);
+    const ready = await customerWithLimit();
+    const suspended = await customerWithLimit();
+    await push();
+    await setSuspended(db, {
+      userId: suspended,
+      suspended: true,
+      reason: "test",
+      staffUserId: suspended,
+    });
+    await push();
+    // A create whose answer was lost long enough ago that no run is still waiting on it.
+    const unconfirmed = await customerWithLimit();
+    await db
+      .update(bidmanagerCustomers)
+      .set({ createStartedAt: sql`now() - interval '3 minutes'` })
+      .where(eq(bidmanagerCustomers.userId, unconfirmed));
+
+    const [bids, money] = await Promise.all([biddingOverview(db), billingOverview(db)]);
+    expect(bids.readyCustomers - bidsBefore.readyCustomers).toBe(1);
+    expect(bids.unconfirmedCreates.map((u) => u.userId)).toContain(unconfirmed);
+    expect(money.totalLimitUsdCents - moneyBefore.totalLimitUsdCents).toBe(3 * 1_000_000);
+    expect(money.paidThisMonth.count - moneyBefore.paidThisMonth.count).toBe(3);
+
+    const rowOf = async (userId: string) => (await customerTable(db, { query: userId })).rows[0];
+    expect(await rowOf(ready)).toMatchObject({
+      state: "ready",
+      bidding: "on",
+      limitUsdCents: 1_000_000,
+    });
+    expect(await rowOf(suspended)).toMatchObject({ state: "suspended", bidding: "off" });
+    expect(await rowOf(unconfirmed)).toMatchObject({ bidding: "unconfirmed" });
+    // The state filter narrows the rows but keeps every tab's count.
+    const onlySuspended = await customerTable(db, { query: suspended, state: "ready" });
+    expect(onlySuspended.rows).toEqual([]);
+    expect(onlySuspended.counts).toMatchObject({ all: 1, suspended: 1, ready: 0 });
   });
 });

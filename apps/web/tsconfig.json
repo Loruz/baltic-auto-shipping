@@ -3,6 +3,6 @@
   "compilerOptions": {
     "paths": { "@/*": ["./src/*"] }
   },
-  "include": ["next-env.d.ts", "src", "*.ts", "*.mjs", "*.js", ".next/types/**/*.ts"],
+  "include": ["next-env.d.ts", "src", "scripts", "*.ts", "*.mjs", "*.js", ".next/types/**/*.ts"],
   "exclude": ["node_modules"]
 }
