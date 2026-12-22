@@ -66,6 +66,7 @@ export async function startDepositAction(formData: FormData) {
       limitUsdCents: choice && "limitUsd" in choice ? choice.limitUsd * 100 : 0,
       successUrl: absolute(`/${locale}/account?payment=done`),
       cancelUrl: absolute(back),
+      locale,
     }));
   } catch (error) {
     const code = expectedCode(error);

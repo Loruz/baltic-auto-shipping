@@ -5,7 +5,7 @@ import {
   type LotDataProvider,
   type SavedQuota,
 } from "@bas/auctions";
-import { FakePaymentProvider, storeStripeEvent } from "@bas/billing";
+import { FakePaymentProvider, StripePaymentProvider, storeStripeEvent } from "@bas/billing";
 import { createBiddingProvider } from "@bas/bidmanager";
 import { parseServerEnv } from "@bas/config/env";
 import { createDb } from "@bas/db";
@@ -81,16 +81,17 @@ const ctx = {
   lotProvider: currentLotProvider,
   refreshRequestsPerRun: env.SYNC_REFRESH_REQUESTS_PER_RUN,
   saveProviderQuota,
-  // The fake's refunds emit the same events Stripe would; the worker processes them as usual.
+  // The worker only sends refunds. The fake's refunds emit the same events Stripe would; the
+  // worker processes them as usual.
   paymentProvider:
-    env.PAYMENT_PROVIDER === "fake"
-      ? new FakePaymentProvider({
+    env.PAYMENT_PROVIDER === "stripe"
+      ? new StripePaymentProvider({ secretKey: env.STRIPE_SECRET_KEY! })
+      : new FakePaymentProvider({
           checkoutUrl: () => {
             throw new Error("The worker never starts a checkout");
           },
           emit: (event) => storeStripeEvent(database.db, event),
-        })
-      : null,
+        }),
   outbox: {
     email: createEmailSender(env),
     siteUrl: env.BETTER_AUTH_URL,

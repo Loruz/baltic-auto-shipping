@@ -66,6 +66,8 @@ export interface StartCheckoutInput {
   limitUsdCents?: number;
   successUrl: string;
   cancelUrl: string;
+  /** The language of the checkout page. */
+  locale?: "lt" | "en";
 }
 
 /**
@@ -139,6 +141,7 @@ export async function startCheckout(
     customerId,
     successUrl: input.successUrl,
     cancelUrl: input.cancelUrl,
+    locale: input.locale,
   });
   await db
     .update(deposits)

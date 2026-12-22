@@ -509,7 +509,7 @@ The v2.5 keys `bidding.cutoff_minutes`, `bidding.takeover_step_usd_cents` and `b
 - `APP_ENV` (`production` | `staging` | `demo` | `development`), `LOT_PROVIDER`, `KYC_PROVIDER`, `PAYMENT_PROVIDER`, `BIDDING_PROVIDER`, `VIES_PROVIDER`, `EMAIL_TRANSPORT` (production values: `apibara`, `ondato`, `stripe`, `bidmanager`, `vies`, `resend`; see "Local and demo environment")
 - `DATABASE_URL`, `REDIS_URL`
 - `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`
-- `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`
+- `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (Checkout is hosted by Stripe, so no publishable key)
 - `APIBARA_API_KEY`, `APIBARA_BASE_URL`
 - `BIDMANAGER_API_KEY`, `BIDMANAGER_BASE_URL` (the key is server-side only; it can read the broker's account holders' personal data)
 - `ONDATO_CLIENT_ID`, `ONDATO_CLIENT_SECRET`, `ONDATO_WEBHOOK_SECRET`

@@ -13,5 +13,6 @@ export * from "./ledger.ts";
 export * from "./process.ts";
 export * from "./refunds.ts";
 export * from "./stripe-events.ts";
+export * from "./stripe.ts";
 export * from "./summary.ts";
 export * from "./types.ts";

@@ -26,6 +26,9 @@ const config: NextConfig = {
   turbopack: { root: new URL("../..", import.meta.url).pathname },
   outputFileTracingRoot: new URL("../..", import.meta.url).pathname,
   typedRoutes: true,
+  // The dev server blocks its scripts' live connection for any address but localhost, so a page
+  // opened at 127.0.0.1 never becomes interactive (sliders, forms). Development only.
+  allowedDevOrigins: ["127.0.0.1"],
   async redirects() {
     return [{ source: "/", destination: "/lt", permanent: false }];
   },

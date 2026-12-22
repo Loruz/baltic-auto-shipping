@@ -121,6 +121,11 @@ export class FakePaymentProvider implements PaymentProvider {
     if (depositId !== null) await this.options.emit(fakeStripeEvents.expired(sessionId, depositId));
   }
 
+  /** The fake checkout page shows its own transfer buttons; the account page links to it. */
+  async transferInstructionsUrl(): Promise<string | null> {
+    return null;
+  }
+
   async refund(paymentObjectId: string, amountEurCents: number, idempotencyKey: string) {
     const refundObjectId = `re_fake_${createHash("sha256").update(idempotencyKey).digest("hex").slice(0, 16)}`;
     await this.options.emit(

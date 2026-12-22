@@ -68,6 +68,26 @@ export const serverEnvSchema = z
         message: "BIDMANAGER_API_KEY is required when BIDDING_PROVIDER=bidmanager",
       });
     }
+    if (env.PAYMENT_PROVIDER === "stripe") {
+      for (const key of ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"] as const) {
+        if (!env[key]) {
+          ctx.addIssue({
+            code: "custom",
+            path: [key],
+            message: `${key} is required when PAYMENT_PROVIDER=stripe`,
+          });
+        }
+      }
+      // Live keys move real money: only production may use them.
+      const live = /^(sk|rk)_live_/.test(env.STRIPE_SECRET_KEY ?? "");
+      if (live && env.APP_ENV !== "production") {
+        ctx.addIssue({
+          code: "custom",
+          path: ["STRIPE_SECRET_KEY"],
+          message: "a live Stripe key is allowed only when APP_ENV=production; use a test key",
+        });
+      }
+    }
     // §6 "Safety": stand-ins refuse to start in production.
     if (env.APP_ENV !== "production") return;
     const standIns: [keyof typeof env, string][] = [

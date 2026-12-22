@@ -25,7 +25,7 @@ import { startIdCheckAction } from "@/server/billing-actions";
 import { getBiddingView } from "@/server/bidding";
 import { getLimitSummary } from "@/server/billing";
 import { getDb } from "@/server/db";
-import { biddingLinkTemplates, fakePaymentsEnabled } from "@/server/providers";
+import { biddingLinkTemplates, fakePaymentsEnabled, getPaymentProvider } from "@/server/providers";
 import { requireUser } from "@/server/session";
 
 /**
@@ -330,10 +330,40 @@ function KycCard({ locale, t, kyc }: { locale: Locale; t: Messages; kyc: KycSumm
   );
 }
 
-function DepositsCard({ locale, t, limit }: { locale: Locale; t: Messages; limit: LimitSummary }) {
+/**
+ * Where the customer finds the IBAN and reference again: Stripe's instructions page, or the fake
+ * checkout page. Null when there is none (or Stripe can't be reached right now).
+ */
+async function transferDetailsUrl(locale: Locale, sessionId: string): Promise<string | null> {
+  if (fakePaymentsEnabled()) {
+    return `/fake/checkout/${sessionId}?${new URLSearchParams({
+      success: `/${locale}/account?payment=done`,
+      cancel: `/${locale}/account`,
+    })}`;
+  }
+  try {
+    return await getPaymentProvider().transferInstructionsUrl(sessionId);
+  } catch (error) {
+    console.error("transfer instructions unavailable", error);
+    return null;
+  }
+}
+
+async function DepositsCard({
+  locale,
+  t,
+  limit,
+}: {
+  locale: Locale;
+  t: Messages;
+  limit: LimitSummary;
+}) {
   if (limit.deposits.length === 0) return null;
   const eur = (cents: number) => formatMoney(cents, "EUR", locale, { withCents: true });
   const awaiting = limit.awaitingTransfer;
+  const detailsUrl = awaiting?.checkoutSessionId
+    ? await transferDetailsUrl(locale, awaiting.checkoutSessionId)
+    : null;
 
   return (
     <Card className="[--card-spacing:--spacing(6)] lg:col-span-2">
@@ -347,16 +377,7 @@ function DepositsCard({ locale, t, limit }: { locale: Locale; t: Messages; limit
           <Alert variant="info">
             <AlertDescription>
               <p>{t.account.transferWaiting}</p>
-              {fakePaymentsEnabled() && awaiting.checkoutSessionId && (
-                <a
-                  href={`/fake/checkout/${awaiting.checkoutSessionId}?${new URLSearchParams({
-                    success: `/${locale}/account?payment=done`,
-                    cancel: `/${locale}/account`,
-                  })}`}
-                >
-                  {t.account.transferDetails}
-                </a>
-              )}
+              {detailsUrl && <a href={detailsUrl}>{t.account.transferDetails}</a>}
             </AlertDescription>
           </Alert>
         )}
