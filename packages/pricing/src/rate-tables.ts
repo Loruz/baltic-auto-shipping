@@ -50,9 +50,95 @@ export interface CsvContext {
   yards: YardRef[];
 }
 
+/** What a cell should hold, for "… is not <expected>". */
+export type CellExpectation =
+  | { kind: "text" | "amount" | "percent" | "flag" | "days" | "state" | "port" | "auction" }
+  | { kind: "oneOf"; options: string[] };
+
+/** What is wrong with one cell, or with how a row's cells fit together. */
+export type CellIssue =
+  | { code: "empty" }
+  | { code: "invalid"; value: string; expected: CellExpectation }
+  | { code: "unknownYard"; auction: string; yardCode: string }
+  | { code: "flatOrPercent" }
+  | { code: "amountOrPercent" }
+  | { code: "priceToAbove" }
+  | { code: "stateOrYard" };
+
+/**
+ * One problem in an uploaded table, as data, so each language can word it (the web app's admin
+ * messages). `errors` in a ReadResult holds the same problems in English.
+ */
+export type RateTableProblem =
+  | { kind: "columns"; columns: string[] }
+  | { kind: "cell"; line: number; column: string; issue: CellIssue }
+  | { kind: "repeats"; line: number; earlier: number }
+  | { kind: "overlap"; fee: string; from: string; next: string }
+  | { kind: "more"; count: number };
+
 class CellError extends Error {
-  constructor(header: string, problem: string) {
-    super(`${header}: ${problem}`);
+  constructor(
+    readonly column: string,
+    readonly issue: CellIssue,
+  ) {
+    super(`${column}: ${issue.code}`);
+  }
+}
+
+class RepeatError extends Error {
+  constructor(readonly earlier: number) {
+    super(`repeats line ${earlier}`);
+  }
+}
+
+const EXPECTED_EN: Record<Exclude<CellExpectation["kind"], "oneOf">, string> = {
+  text: "text",
+  amount: "an amount like 25.00",
+  percent: "a number like 21 or 5.5",
+  flag: "true or false",
+  days: "a whole number",
+  state: "a two-letter code",
+  port: "a port code from the ports list",
+  auction: "copart or iaai",
+};
+
+function issueEnglish(column: string, issue: CellIssue): string {
+  switch (issue.code) {
+    case "empty":
+      return `${column}: is empty`;
+    case "invalid": {
+      const expected =
+        issue.expected.kind === "oneOf"
+          ? `one of ${issue.expected.options.join(", ")}`
+          : EXPECTED_EN[issue.expected.kind];
+      return `${column}: "${issue.value}" is not ${expected}`;
+    }
+    case "unknownYard":
+      return `${column}: no ${issue.auction} yard has the code "${issue.yardCode}"`;
+    case "flatOrPercent":
+      return `${column}: give flat_usd, percent or both`;
+    case "amountOrPercent":
+      return `${column}: give amount, percent or both`;
+    case "priceToAbove":
+      return `${column}: must be above price_from_usd (empty means no limit)`;
+    case "stateOrYard":
+      return `${column}: give a state, or an auction and yard_code`;
+  }
+}
+
+/** A problem in English: the wording `errors` carries and the tests check. */
+export function rateProblemEnglish(problem: RateTableProblem): string {
+  switch (problem.kind) {
+    case "columns":
+      return `The first line should name the columns: ${problem.columns.join(", ")}`;
+    case "cell":
+      return `Line ${problem.line}, ${issueEnglish(problem.column, problem.issue)}`;
+    case "repeats":
+      return `Line ${problem.line}, repeats line ${problem.earlier}`;
+    case "overlap":
+      return `${problem.fee}: the band from ${problem.from} overlaps the band from ${problem.next}`;
+    case "more":
+      return `…and ${problem.count} more problems`;
   }
 }
 
@@ -77,55 +163,62 @@ const FLAGS: Record<string, boolean> = {
 function cellReader(record: CsvRecord, context: CsvContext) {
   function required<T>(
     header: string,
-    expected: string,
+    expected: CellExpectation,
     parse: (text: string) => T | undefined,
   ): T {
     const text = record.cells[header] ?? "";
-    if (text === "") throw new CellError(header, "is empty");
+    if (text === "") throw new CellError(header, { code: "empty" });
     const value = parse(text);
-    if (value === undefined) throw new CellError(header, `"${text}" is not ${expected}`);
+    if (value === undefined)
+      throw new CellError(header, { code: "invalid", value: text, expected });
     return value;
   }
-  const optional = <T>(header: string, expected: string, parse: (text: string) => T | undefined) =>
-    (record.cells[header] ?? "") === "" ? null : required(header, expected, parse);
+  const optional = <T>(
+    header: string,
+    expected: CellExpectation,
+    parse: (text: string) => T | undefined,
+  ) => ((record.cells[header] ?? "") === "" ? null : required(header, expected, parse));
 
   const decimal = (text: string) => (isDecimal(text) ? text : undefined);
-  const amount = "an amount like 25.00";
-  const percent = "a number like 21 or 5.5";
+  const amount: CellExpectation = { kind: "amount" };
+  const percent: CellExpectation = { kind: "percent" };
+  const textual: CellExpectation = { kind: "text" };
   const choice =
     <T extends string>(list: readonly T[]) =>
     (text: string) =>
       list.find((item) => item.toLowerCase() === text.toLowerCase());
 
   return {
-    text: (header: string) => required(header, "text", (text) => text),
-    optionalText: (header: string) => optional(header, "text", (text) => text),
+    text: (header: string) => required(header, textual, (text) => text),
+    optionalText: (header: string) => optional(header, textual, (text) => text),
     money: (header: string) => required(header, amount, parseAmount),
     optionalMoney: (header: string) => optional(header, amount, parseAmount),
     percent: (header: string) => required(header, percent, decimal),
     optionalPercent: (header: string) => optional(header, percent, decimal),
     oneOf: <T extends string>(header: string, list: readonly T[]) =>
-      required(header, `one of ${list.join(", ")}`, choice(list)),
+      required(header, { kind: "oneOf", options: [...list] }, choice(list)),
     optionalOneOf: <T extends string>(header: string, list: readonly T[]) =>
-      optional(header, `one of ${list.join(", ")}`, choice(list)),
+      optional(header, { kind: "oneOf", options: [...list] }, choice(list)),
     flag: (header: string) =>
-      optional(header, "true or false", (text) => FLAGS[text.toLowerCase()]) ?? false,
+      optional(header, { kind: "flag" }, (text) => FLAGS[text.toLowerCase()]) ?? false,
     optionalDays: (header: string) =>
-      optional(header, "a whole number", (text) => (/^\d+$/.test(text) ? Number(text) : undefined)),
+      optional(header, { kind: "days" }, (text) => (/^\d+$/.test(text) ? Number(text) : undefined)),
     state: (header: string) =>
-      optional(header, "a two-letter code", (text) =>
+      optional(header, { kind: "state" }, (text) =>
         /^[A-Za-z]{2}$/.test(text) ? text.toUpperCase() : undefined,
       ),
     port: (header: string) =>
-      required(header, "a port code from the ports list", (text) =>
+      required(header, { kind: "port" }, (text) =>
         context.ports.find((port) => port.code === text.toUpperCase()),
       ).id,
     yard: (sourceHeader: string, codeHeader: string) => {
-      const code = optional(codeHeader, "text", (text) => text);
+      const code = optional(codeHeader, textual, (text) => text);
       if (code === null) return null;
-      const source = required(sourceHeader, "copart or iaai", choice(AUCTION_SOURCES));
+      const source = required(sourceHeader, { kind: "auction" }, choice(AUCTION_SOURCES));
       const yard = context.yards.find((y) => y.source === source && y.code === code);
-      if (!yard) throw new CellError(codeHeader, `no ${source} yard has the code "${code}"`);
+      if (!yard) {
+        throw new CellError(codeHeader, { code: "unknownYard", auction: source, yardCode: code });
+      }
       return yard;
     },
   };
@@ -138,8 +231,8 @@ interface TableSpec<Row> {
   write(row: Row, context: CsvContext): (string | number | null)[];
   /** Rows that must not repeat, like the table's unique index. */
   key?(row: Row): string;
-  /** Checks across rows; returns problems as text. */
-  check?(rows: Row[]): string[];
+  /** Checks across rows. */
+  check?(rows: Row[]): RateTableProblem[];
 }
 
 const dollars = (cents: number | null) => (cents === null ? "" : (cents / 100).toFixed(2));
@@ -147,8 +240,8 @@ const portCode = (context: CsvContext, id: number) =>
   context.ports.find((port) => port.id === id)?.code ?? `#${id}`;
 
 /** Bands of one fee must not overlap: each starts at or after the previous one ends. */
-function overlappingBands(bands: FeeBand[]): string[] {
-  const problems: string[] = [];
+function overlappingBands(bands: FeeBand[]): RateTableProblem[] {
+  const problems: RateTableProblem[] = [];
   const group = (band: FeeBand) => `${band.source} ${band.feeCode}`;
   const sorted = [...bands].sort(
     (a, b) => group(a).localeCompare(group(b)) || a.priceFromCents - b.priceFromCents,
@@ -157,9 +250,12 @@ function overlappingBands(bands: FeeBand[]): string[] {
     const next = sorted[i + 1];
     if (!next || group(next) !== group(band)) return;
     if (band.priceToCents === null || band.priceToCents > next.priceFromCents)
-      problems.push(
-        `${band.source} ${band.feeCode}: the band from ${dollars(band.priceFromCents)} overlaps the band from ${dollars(next.priceFromCents)}`,
-      );
+      problems.push({
+        kind: "overlap",
+        fee: group(band),
+        from: dollars(band.priceFromCents),
+        next: dollars(next.priceFromCents),
+      });
   });
   return problems;
 }
@@ -177,9 +273,9 @@ const SPECS: { [T in RateTable]: TableSpec<RateTableRows[T]> } = {
         percent: c.optionalPercent("percent"),
       };
       if (band.flatUsdCents === null && band.percent === null)
-        throw new CellError("flat_usd", "give flat_usd, percent or both");
+        throw new CellError("flat_usd", { code: "flatOrPercent" });
       if (band.priceToCents !== null && band.priceToCents <= band.priceFromCents)
-        throw new CellError("price_to_usd", "must be above price_from_usd (empty means no limit)");
+        throw new CellError("price_to_usd", { code: "priceToAbove" });
       return band;
     },
     write: (b) => [
@@ -197,8 +293,7 @@ const SPECS: { [T in RateTable]: TableSpec<RateTableRows[T]> } = {
     read: (c) => {
       const yard = c.yard("auction", "yard_code");
       const state = c.state("state");
-      if (!yard && !state)
-        throw new CellError("state", "give a state, or an auction and yard_code");
+      if (!yard && !state) throw new CellError("state", { code: "stateOrYard" });
       return {
         yardId: yard?.id ?? null,
         state,
@@ -275,7 +370,7 @@ const SPECS: { [T in RateTable]: TableSpec<RateTableRows[T]> } = {
         inVatBase: c.flag("in_vat_base"),
       };
       if (fee.amountCents === null && fee.percent === null)
-        throw new CellError("amount", "give amount, percent or both");
+        throw new CellError("amount", { code: "amountOrPercent" });
       return fee;
     },
     write: (f) => [
@@ -305,7 +400,8 @@ const SPECS: { [T in RateTable]: TableSpec<RateTableRows[T]> } = {
 };
 
 export type ReadResult<T extends RateTable> =
-  { ok: true; rows: RateTableRows[T][] } | { ok: false; errors: string[] };
+  | { ok: true; rows: RateTableRows[T][] }
+  | { ok: false; errors: string[]; problems: RateTableProblem[] };
 
 /** At most this many problems are listed; the rest are summed up in one line. */
 const MAX_ERRORS = 20;
@@ -318,31 +414,45 @@ export function readRateTable<T extends RateTable>(
 ): ReadResult<T> {
   const spec = SPECS[table] as TableSpec<RateTableRows[T]>;
   const { headers, records } = parseCsv(text);
+  const failed = (problems: RateTableProblem[]): ReadResult<T> => ({
+    ok: false,
+    problems,
+    errors: problems.map(rateProblemEnglish),
+  });
   if (!spec.headers.some((header) => headers.includes(header)))
-    return {
-      ok: false,
-      errors: [`The first line should name the columns: ${spec.headers.join(", ")}`],
-    };
+    return failed([{ kind: "columns", columns: spec.headers }]);
 
   const rows: RateTableRows[T][] = [];
-  const errors: string[] = [];
+  const problems: RateTableProblem[] = [];
   const seen = new Map<string, number>();
   for (const record of records) {
     try {
       const row = spec.read(cellReader(record, context));
       const key = spec.key?.(row);
       const earlier = key === undefined ? undefined : seen.get(key);
-      if (earlier !== undefined) throw new Error(`repeats line ${earlier}`);
+      if (earlier !== undefined) throw new RepeatError(earlier);
       if (key !== undefined) seen.set(key, record.line);
       rows.push(row);
     } catch (error) {
-      errors.push(`Line ${record.line}, ${(error as Error).message}`);
+      if (error instanceof CellError) {
+        problems.push({
+          kind: "cell",
+          line: record.line,
+          column: error.column,
+          issue: error.issue,
+        });
+      } else if (error instanceof RepeatError) {
+        problems.push({ kind: "repeats", line: record.line, earlier: error.earlier });
+      } else {
+        throw error;
+      }
     }
   }
-  if (errors.length === 0) errors.push(...(spec.check?.(rows) ?? []));
-  if (errors.length > MAX_ERRORS)
-    errors.splice(MAX_ERRORS, Infinity, `…and ${errors.length - MAX_ERRORS} more problems`);
-  return errors.length ? { ok: false, errors } : { ok: true, rows };
+  if (problems.length === 0) problems.push(...(spec.check?.(rows) ?? []));
+  if (problems.length > MAX_ERRORS) {
+    problems.splice(MAX_ERRORS, Infinity, { kind: "more", count: problems.length - MAX_ERRORS });
+  }
+  return problems.length ? failed(problems) : { ok: true, rows };
 }
 
 export function writeRateTable<T extends RateTable>(

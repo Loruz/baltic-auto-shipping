@@ -1,6 +1,6 @@
 "use client";
 
-import { messages } from "@bas/i18n";
+import type { Messages } from "@bas/i18n";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -13,11 +13,17 @@ import { FieldGroup } from "@/components/ui/field";
 import { authClient } from "@/lib/auth-client";
 import { SubmitButton } from "@/components/auth/SubmitButton";
 
-export function StaffSignInForm() {
+export function StaffSignInForm({
+  t,
+  validation,
+}: {
+  t: Messages["admin"]["auth"];
+  validation: Messages["validation"];
+}) {
   const router = useRouter();
   const [failed, setFailed] = useState(false);
   const form = useForm<SignInValues>({
-    resolver: zodResolver(signInSchema(messages.en.validation)),
+    resolver: zodResolver(signInSchema(validation)),
     defaultValues: { email: "", password: "" },
   });
 
@@ -35,11 +41,11 @@ export function StaffSignInForm() {
   }
 
   return (
-    <AuthCard title="Staff sign in">
+    <AuthCard title={t.signInTitle}>
       <div className="space-y-6">
         {failed && (
           <Alert variant="destructive">
-            <AlertDescription>Wrong email or password.</AlertDescription>
+            <AlertDescription>{t.wrongCredentials}</AlertDescription>
           </Alert>
         )}
         <form onSubmit={form.handleSubmit(onSubmit)} noValidate>
@@ -47,18 +53,18 @@ export function StaffSignInForm() {
             <TextField
               control={form.control}
               name="email"
-              label="Email"
+              label={t.email}
               type="email"
               autoComplete="username"
             />
             <TextField
               control={form.control}
               name="password"
-              label="Password"
+              label={t.password}
               type="password"
               autoComplete="current-password"
             />
-            <SubmitButton pending={form.formState.isSubmitting}>Sign in</SubmitButton>
+            <SubmitButton pending={form.formState.isSubmitting}>{t.signIn}</SubmitButton>
           </FieldGroup>
         </form>
       </div>

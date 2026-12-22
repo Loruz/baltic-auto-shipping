@@ -19,6 +19,7 @@ import { parseCsv } from "./csv.ts";
 import {
   RATE_TABLES,
   readRateTable,
+  type RateTableProblem,
   writeRateTable,
   type CsvContext,
   type RateTable,
@@ -188,7 +189,13 @@ async function draftForUpdate(tx: Tx, cardId: number) {
  */
 export async function createDraft(
   db: Db,
-  input: { userId: string | null; source: "active" | "empty" | number; name?: string },
+  input: {
+    userId: string | null;
+    source: "active" | "empty" | number;
+    name?: string;
+    /** Default names in the staff member's language; `copy` holds `{name}`. */
+    names?: { empty: string; copy: string };
+  },
 ): Promise<number> {
   return db.transaction(async (tx) => {
     const [source] =
@@ -206,7 +213,11 @@ export async function createDraft(
     const [draft] = await tx
       .insert(rateCards)
       .values({
-        name: input.name?.trim() || (source ? `${source.name} (copy)` : "New rate card"),
+        name:
+          input.name?.trim() ||
+          (source
+            ? (input.names?.copy ?? "{name} (copy)").replace("{name}", source.name)
+            : (input.names?.empty ?? "New rate card")),
         status: "draft",
         createdBy: input.userId,
       })
@@ -231,7 +242,10 @@ export async function renameDraft(db: Db, input: { cardId: number; name: string;
   });
 }
 
-export type ReplaceResult = { ok: true; count: number } | { ok: false; errors: string[] };
+export type ReplaceResult =
+  | { ok: true; count: number }
+  /** `problems`, when given, are the same as `errors` as data, for translation. */
+  | { ok: false; errors: string[]; problems?: RateTableProblem[] };
 
 /** Replaces one table of a draft with the rows of a CSV file; nothing changes on any error. */
 export async function replaceRateTable(

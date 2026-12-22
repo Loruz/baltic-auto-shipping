@@ -28,3 +28,4 @@ export * from "./email.ts";
 export * from "./outbox.ts";
 export * from "./send.ts";
 export * from "./templates.ts";
+export * from "./health.ts";

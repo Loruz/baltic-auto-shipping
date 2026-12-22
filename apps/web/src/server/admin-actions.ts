@@ -27,14 +27,37 @@ import {
   settleWonCar,
 } from "@bas/bidmanager";
 import { customerIdByEmail, setSuspended, SuspendError } from "@bas/customers";
+import { isLocale } from "@bas/i18n";
 import type { Route } from "next";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { parseMoneyInput } from "@/lib/money";
 import { getDb } from "./db";
+import { ADMIN_LOCALE_COOKIE } from "./admin-i18n";
 import { getBiddingProvider, pushBiddingNow, sendRefundsNow } from "./providers";
 import { requireAdmin, requireStaff } from "./session";
 
 const text = (formData: FormData, name: string) => String(formData.get(name) ?? "").trim();
+
+/** The console page a form came from (`back`), or `fallback`; never a path outside /admin. */
+function consolePath(formData: FormData, fallback: string): string {
+  const back = text(formData, "back");
+  return /^\/admin(\/[\w%.-]+)*$/.test(back) ? back : fallback;
+}
+
+/** The LT/EN switch in the sidebar: remembered for a year on this browser. */
+export async function setAdminLocaleAction(formData: FormData) {
+  await requireStaff();
+  const locale = text(formData, "locale");
+  if (isLocale(locale)) {
+    (await cookies()).set(ADMIN_LOCALE_COOKIE, locale, {
+      path: "/admin",
+      maxAge: 365 * 24 * 3600,
+      sameSite: "lax",
+    });
+  }
+  redirect(consolePath(formData, "/admin") as Route);
+}
 
 /** Runs a call; an expected refusal goes back to `page` as ?error=CODE. */
 async function orError(page: string, run: () => Promise<unknown>) {
@@ -209,14 +232,15 @@ export async function createPresetAction(formData: FormData) {
 
 /* ───────────────────────────── Won cars ───────────────────────────── */
 
-/** Support marks a won car settled (C6): its bid stops holding the customer's limit. */
+/** Support marks a won car settled (C6): it no longer blocks a refund of the deposit. */
 export async function settleWonCarAction(formData: FormData) {
   const { user } = await requireStaff();
   const wonCarId = Number(formData.get("wonCarId"));
+  const page = consolePath(formData, "/admin/won-cars");
   const settled = await settleWonCar(getDb().db, { wonCarId, adminUserId: user.id });
-  if (!settled) redirect("/admin/won-cars?error=NOT_UNSETTLED");
+  if (!settled) redirect(`${page}?error=NOT_UNSETTLED` as Route);
   await pushBiddingNow();
-  redirect("/admin/won-cars?done=settled");
+  redirect(`${page}?done=settled` as Route);
 }
 
 /* ───────────────────────────── Customers ───────────────────────────── */

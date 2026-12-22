@@ -2,23 +2,22 @@
 
 import { LogOut } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
 
-export function StaffSignOut() {
+export function StaffSignOut({ label }: { label: string }) {
   const router = useRouter();
   return (
-    <Button
-      size="sm"
-      variant="ghost"
-      className="text-white hover:bg-white/10 hover:text-white"
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      className="flex size-9 items-center justify-center rounded-md text-white/75 hover:bg-white/10 hover:text-white"
       onClick={async () => {
         await authClient.signOut();
         router.push("/admin/sign-in");
       }}
     >
-      <LogOut strokeWidth={1.75} />
-      Sign out
-    </Button>
+      <LogOut className="size-[18px]" strokeWidth={1.75} aria-hidden />
+    </button>
   );
 }

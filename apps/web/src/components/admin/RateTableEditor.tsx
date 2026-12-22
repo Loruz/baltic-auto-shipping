@@ -14,11 +14,14 @@ export function RateTableEditor({
   table,
   csv,
   editable,
+  labels,
 }: {
   cardId: number;
   table: string;
   csv: string;
   editable: boolean;
+  /** In the staff member's console language. */
+  labels: { csv: string; nothingSaved: string; saved: string; saving: string; save: string };
 }) {
   const [state, save, saving] = useActionState(saveTableAction, null);
   return (
@@ -27,17 +30,17 @@ export function RateTableEditor({
       <input type="hidden" name="table" value={table} />
       <textarea
         name="csv"
-        aria-label={`${table} as CSV`}
+        aria-label={labels.csv}
         readOnly={!editable}
         defaultValue={state?.csv ?? csv}
         spellCheck={false}
         rows={Math.min(18, csv.split("\n").length + 1)}
-        className="w-full rounded-md border border-input bg-surface-raised p-3 font-mono text-body-s"
+        className="w-full rounded-lg border border-line-strong bg-surface-raised p-3 font-mono text-body-s"
       />
       {state?.errors && (
         <Alert variant="destructive">
           <AlertDescription>
-            Nothing was saved. Fix these lines and save again:
+            {labels.nothingSaved}
             <ul className="mt-1 list-disc pl-5">
               {state.errors.map((error) => (
                 <li key={error}>{error}</li>
@@ -48,12 +51,14 @@ export function RateTableEditor({
       )}
       {state?.saved !== undefined && (
         <Alert variant="success">
-          <AlertDescription>Saved {state.saved} rows.</AlertDescription>
+          <AlertDescription>
+            {labels.saved.replace("{count}", String(state.saved))}
+          </AlertDescription>
         </Alert>
       )}
       {editable && (
-        <Button variant="outline" disabled={saving}>
-          {saving ? "Saving…" : "Save table"}
+        <Button variant="outline" size="sm" disabled={saving}>
+          {saving ? labels.saving : labels.save}
         </Button>
       )}
     </form>

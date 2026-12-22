@@ -92,6 +92,6 @@ roles, type and page patterns.
 | A page or route | `apps/web/src/app/...`, calling the package |
 | A background or scheduled job | A processor in `apps/worker/src/processors.ts` plus an entry in `queues.ts` |
 | A table or column | `packages/db/schema.ts`, then `pnpm db:generate` |
-| A UI component | `pnpm dlx shadcn@4.23.1 add <name> -c apps/web`, then align it with the design system |
+| A UI component | `pnpm dlx shadcn@4.24.1 add <name> -c apps/web`, then align it with the design system (check the generated `cn` import is `@/lib/utils`) |
 | A UI string | `packages/i18n/messages/{lt,en}.json` (both, the test checks the keys match) |
 | A new environment variable | `packages/config/src/env.ts` and `.env.example` |

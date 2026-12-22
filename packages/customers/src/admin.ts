@@ -158,3 +158,20 @@ export function toCsv(rows: InvoiceExportRow[]): string {
   for (const row of rows) lines.push(INVOICE_EXPORT_COLUMNS.map((c) => cell(row[c])).join(","));
   return `${lines.join("\r\n")}\r\n`;
 }
+
+export interface RecentSignup {
+  userId: string;
+  name: string;
+  at: Date;
+}
+
+/** The newest customer sign-ups, for the admin overview's recent events. */
+export async function recentSignups(db: Db, limit = 5): Promise<RecentSignup[]> {
+  const rows = await db
+    .select({ userId: user.id, name: user.name, email: user.email, at: user.createdAt })
+    .from(user)
+    .where(eq(user.role, "customer"))
+    .orderBy(desc(user.createdAt))
+    .limit(limit);
+  return rows.map((r) => ({ userId: r.userId, name: r.name || r.email, at: r.at }));
+}

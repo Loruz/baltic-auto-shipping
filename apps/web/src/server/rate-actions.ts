@@ -16,7 +16,10 @@ import {
 import type { Route } from "next";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { fill } from "@/lib/fill";
+import { adminI18n } from "./admin-i18n";
 import { getDb } from "./db";
+import { rateProblemText } from "./rate-problems";
 import { requireAdmin } from "./session";
 
 const cardPage = (cardId: number) => `/admin/rates/${cardId}`;
@@ -37,9 +40,11 @@ export async function createDraftAction(formData: FormData) {
   const copy = formData.get("copyOf");
   let cardId = 0;
   await orError("/admin/rates", async () => {
+    const { t } = await adminI18n();
     cardId = await createDraft(getDb().db, {
       userId: user.id,
       source: copy ? Number(copy) : "active",
+      names: { empty: t.rates.newCardName, copy: t.rates.copyName },
     });
   });
   redirect(cardPage(cardId) as Route);
@@ -84,14 +89,22 @@ export async function saveTableAction(
   const cardId = cardIdOf(formData);
   const table = String(formData.get("table")) as RateTable;
   const csv = String(formData.get("csv") ?? "");
-  if (!RATE_TABLES.includes(table)) return { errors: ["Unknown table."], csv };
+  const { t } = await adminI18n();
+  if (!RATE_TABLES.includes(table))
+    return { errors: [fill(t.somethingWrong, { code: table })], csv };
   try {
     const result = await replaceRateTable(getDb().db, { cardId, table, csv });
-    if (!result.ok) return { errors: result.errors, csv };
+    if (!result.ok) {
+      const errors = result.problems?.map((p) => rateProblemText(p, t)) ?? result.errors;
+      return { errors, csv };
+    }
     revalidatePath(cardPage(cardId));
     return { saved: result.count, csv };
   } catch (error) {
-    if (error instanceof PricingError) return { errors: [error.code], csv };
+    if (error instanceof PricingError) {
+      const known: Record<string, string> = t.errors;
+      return { errors: [known[error.code] ?? fill(t.somethingWrong, { code: error.code })], csv };
+    }
     throw error;
   }
 }

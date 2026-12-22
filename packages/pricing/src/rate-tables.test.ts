@@ -50,7 +50,7 @@ describe("rate tables as CSV", () => {
       "copart,env_fee,100,50,5,",
       "copart,env_fee,0,,abc,",
     ].join("\n");
-    expect(readRateTable("auction_fee_bands", csv, context)).toEqual({
+    expect(readRateTable("auction_fee_bands", csv, context)).toMatchObject({
       ok: false,
       errors: [
         'Line 3, source: "ebay" is not one of copart, iaai',
@@ -58,13 +58,34 @@ describe("rate tables as CSV", () => {
         "Line 5, price_to_usd: must be above price_from_usd (empty means no limit)",
         'Line 6, flat_usd: "abc" is not an amount like 25.00',
       ],
+      // The same problems as data, for the admin page to word in Lithuanian or English.
+      problems: [
+        {
+          kind: "cell",
+          line: 3,
+          column: "source",
+          issue: {
+            code: "invalid",
+            value: "ebay",
+            expected: { kind: "oneOf", options: ["copart", "iaai"] },
+          },
+        },
+        { kind: "cell", line: 4, column: "flat_usd", issue: { code: "flatOrPercent" } },
+        { kind: "cell", line: 5, column: "price_to_usd", issue: { code: "priceToAbove" } },
+        {
+          kind: "cell",
+          line: 6,
+          column: "flat_usd",
+          issue: { code: "invalid", value: "abc", expected: { kind: "amount" } },
+        },
+      ],
     });
   });
 
   it("refuses overlapping bands of one fee", () => {
     const csv =
       "source,fee_code,price_from_usd,price_to_usd,flat_usd\ncopart,buyer_fee,0,,25\ncopart,buyer_fee,100,200,30\niaai,buyer_fee,0,,25";
-    expect(readRateTable("auction_fee_bands", csv, context)).toEqual({
+    expect(readRateTable("auction_fee_bands", csv, context)).toMatchObject({
       ok: false,
       errors: ["copart buyer_fee: the band from 0.00 overlaps the band from 100.00"],
     });
@@ -79,7 +100,7 @@ describe("rate tables as CSV", () => {
       "copart,123,,US-XX,car,325",
       ",,,US-HOU,car,1",
     ].join("\n");
-    expect(readRateTable("towing_rates", csv, context)).toEqual({
+    expect(readRateTable("towing_rates", csv, context)).toMatchObject({
       ok: false,
       errors: [
         "Line 3, repeats line 2",
@@ -104,7 +125,7 @@ describe("rate tables as CSV", () => {
   });
 
   it("asks for the column names when the first line is not a header", () => {
-    expect(readRateTable("tax_rates", "customs_duty,0,CIF", context)).toEqual({
+    expect(readRateTable("tax_rates", "customs_duty,0,CIF", context)).toMatchObject({
       ok: false,
       errors: ["The first line should name the columns: code, rate_percent, basis, notes"],
     });

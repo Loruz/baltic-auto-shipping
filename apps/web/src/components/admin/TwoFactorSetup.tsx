@@ -1,6 +1,6 @@
 "use client";
 
-import { messages } from "@bas/i18n";
+import type { Messages } from "@bas/i18n";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -15,21 +15,34 @@ import { authClient } from "@/lib/auth-client";
 import { SubmitButton } from "@/components/auth/SubmitButton";
 
 type Enrolment = { totpURI: string; backupCodes: string[] };
-const v = messages.en.validation;
+type AuthText = Messages["admin"]["auth"];
+type Validation = Messages["validation"];
 
 /**
  * Required for staff (plan §5): confirm the password, scan the QR code, store the backup codes,
  * then confirm with a first code. 2FA is active only after that confirmation.
  */
-export function TwoFactorSetup() {
+export function TwoFactorSetup({ t, validation }: { t: AuthText; validation: Validation }) {
   const [enrolment, setEnrolment] = useState<Enrolment | null>(null);
-  return enrolment ? <Confirm enrolment={enrolment} /> : <Start onEnrolled={setEnrolment} />;
+  return enrolment ? (
+    <Confirm enrolment={enrolment} t={t} validation={validation} />
+  ) : (
+    <Start onEnrolled={setEnrolment} t={t} validation={validation} />
+  );
 }
 
-function Start({ onEnrolled }: { onEnrolled: (e: Enrolment) => void }) {
+function Start({
+  onEnrolled,
+  t,
+  validation,
+}: {
+  onEnrolled: (e: Enrolment) => void;
+  t: AuthText;
+  validation: Validation;
+}) {
   const [failed, setFailed] = useState(false);
   const form = useForm<{ password: string }>({
-    resolver: zodResolver(passwordSchema(v)),
+    resolver: zodResolver(passwordSchema(validation)),
     defaultValues: { password: "" },
   });
 
@@ -41,14 +54,11 @@ function Start({ onEnrolled }: { onEnrolled: (e: Enrolment) => void }) {
   }
 
   return (
-    <AuthCard
-      title="Set up two-factor sign-in"
-      description="Staff accounts need an authenticator app (Google Authenticator, 1Password, Authy…). Confirm your password to start."
-    >
+    <AuthCard title={t.setupTitle} description={t.setupText}>
       <div className="space-y-6">
         {failed && (
           <Alert variant="destructive">
-            <AlertDescription>Wrong password.</AlertDescription>
+            <AlertDescription>{t.wrongPassword}</AlertDescription>
           </Alert>
         )}
         <form onSubmit={form.handleSubmit(onSubmit)} noValidate>
@@ -56,11 +66,11 @@ function Start({ onEnrolled }: { onEnrolled: (e: Enrolment) => void }) {
             <TextField
               control={form.control}
               name="password"
-              label="Password"
+              label={t.password}
               type="password"
               autoComplete="current-password"
             />
-            <SubmitButton pending={form.formState.isSubmitting}>Continue</SubmitButton>
+            <SubmitButton pending={form.formState.isSubmitting}>{t.continue}</SubmitButton>
           </FieldGroup>
         </form>
       </div>
@@ -68,11 +78,19 @@ function Start({ onEnrolled }: { onEnrolled: (e: Enrolment) => void }) {
   );
 }
 
-function Confirm({ enrolment }: { enrolment: Enrolment }) {
+function Confirm({
+  enrolment,
+  t,
+  validation,
+}: {
+  enrolment: Enrolment;
+  t: AuthText;
+  validation: Validation;
+}) {
   const router = useRouter();
   const [failed, setFailed] = useState(false);
   const form = useForm<{ code: string }>({
-    resolver: zodResolver(totpSchema(v)),
+    resolver: zodResolver(totpSchema(validation)),
     defaultValues: { code: "" },
   });
 
@@ -85,18 +103,18 @@ function Confirm({ enrolment }: { enrolment: Enrolment }) {
   }
 
   return (
-    <AuthCard title="Scan and confirm">
+    <AuthCard title={t.scanTitle}>
       <div className="space-y-6">
         <ol className="list-decimal space-y-2 pl-5 text-body">
-          <li>Scan this code with your authenticator app.</li>
-          <li>Save the backup codes somewhere safe. Each works once if you lose your phone.</li>
-          <li>Enter the 6-digit code the app shows.</li>
+          <li>{t.scanStep1}</li>
+          <li>{t.scanStep2}</li>
+          <li>{t.scanStep3}</li>
         </ol>
         <div className="flex justify-center rounded-md border border-border bg-white p-4">
           <QRCode value={enrolment.totpURI} size={180} />
         </div>
         <div>
-          <p className="mb-2 text-label text-ink-muted">Backup codes</p>
+          <p className="mb-2 text-label text-ink-muted">{t.backupCodes}</p>
           <ul className="grid grid-cols-2 gap-1 rounded-md bg-surface-sunken p-3 text-data">
             {enrolment.backupCodes.map((code) => (
               <li key={code}>{code}</li>
@@ -105,9 +123,7 @@ function Confirm({ enrolment }: { enrolment: Enrolment }) {
         </div>
         {failed && (
           <Alert variant="destructive">
-            <AlertDescription>
-              That code didn&apos;t work. Check the time on your phone and try again.
-            </AlertDescription>
+            <AlertDescription>{t.codeFailedTime}</AlertDescription>
           </Alert>
         )}
         <form onSubmit={form.handleSubmit(onSubmit)} noValidate>
@@ -115,14 +131,12 @@ function Confirm({ enrolment }: { enrolment: Enrolment }) {
             <TextField
               control={form.control}
               name="code"
-              label="6-digit code"
+              label={t.sixDigit}
               inputMode="numeric"
               autoComplete="one-time-code"
               className="text-data"
             />
-            <SubmitButton pending={form.formState.isSubmitting}>
-              Turn on two-factor sign-in
-            </SubmitButton>
+            <SubmitButton pending={form.formState.isSubmitting}>{t.turnOn}</SubmitButton>
           </FieldGroup>
         </form>
       </div>
