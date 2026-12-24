@@ -12,7 +12,7 @@ async function check(fn: () => Promise<unknown>): Promise<"ok" | "down"> {
   }
 }
 
-/** Liveness for Caddy / Better Stack: 200 only when Postgres and Redis answer. */
+/** Liveness for the compose health check and Better Stack: 200 only when Postgres and Redis answer. */
 export async function GET() {
   const [database, queue] = await Promise.all([
     check(() => getDb().client`select 1`),

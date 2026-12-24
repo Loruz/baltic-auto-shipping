@@ -1,0 +1,19 @@
+# One-off server scripts (staff logins, demo seed) run from a Coolify Terminal on the `tools`
+# service. It holds the web app's sources with dev dependencies, so `tsx` runs the scripts as they
+# run locally. Nothing is built. Build from the repo root:
+#   docker build -f infra/docker/Dockerfile.tools -t bas-tools .
+FROM node:24-alpine AS base
+RUN corepack enable
+WORKDIR /repo
+
+FROM base AS pruned
+COPY . .
+RUN pnpm dlx turbo@2.11.13 prune @bas/web --docker
+
+FROM base AS runtime
+COPY --from=pruned /repo/out/json/ .
+RUN pnpm install --frozen-lockfile
+COPY --from=pruned /repo/out/full/ .
+# Fetch pnpm now, so the Terminal doesn't download it on first use.
+RUN pnpm --version
+CMD ["sleep", "infinity"]
