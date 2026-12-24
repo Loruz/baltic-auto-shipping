@@ -52,6 +52,11 @@ export const serverEnvSchema = z
     TURNSTILE_SECRET_KEY: optional,
     SENTRY_DSN: optional,
     BETTERSTACK_HEARTBEAT_URL: optional,
+    /**
+     * "user:password": a browser password on the whole site, for a private demo. Webhooks and
+     * /api/health stay open. Read by apps/web/src/proxy.ts.
+     */
+    SITE_BASIC_AUTH: optional,
   })
   .superRefine((env, ctx) => {
     if (env.LOT_PROVIDER === "apibara" && !env.APIBARA_API_KEY) {

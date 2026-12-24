@@ -36,7 +36,7 @@ packages/
   search/           Postgres catalogue search (M4)
   notifications/    outbox, templates, email sender, outbox.send job
   i18n/             LT + EN messages
-infra/              compose (dev + prod draft), Dockerfiles, Caddyfile
+infra/              compose (dev + Coolify), Dockerfiles, runbooks
 docs/               implementation plan, broker questions, Phase 0 research, reviews
 ```
 

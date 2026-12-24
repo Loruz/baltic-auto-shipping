@@ -135,7 +135,7 @@ v3 replaces decisions B1, B2, B4, B5, B8, B11, B12, B13 and B14 of v2.5 with C1�
 | Edge | Cloudflare (DNS, WAF, Turnstile, caching). Images are loaded straight from the auction's image servers; nothing is stored (B15) |
 | Monitoring | Sentry (errors), Better Stack (external uptime checks plus a heartbeat ping from the worker), pino logs |
 | Tests | Vitest + Testcontainers (Postgres 17) for database and logic tests, Playwright for end-to-end flows |
-| CI/CD | GitHub Actions → images on GHCR → SSH deploy (§6) |
+| CI/CD | GitHub Actions → images on GHCR → Coolify deploy webhook (§6) |
 | Config | `@t3-oss/env-nextjs` + zod. The required variables are listed in §6 |
 
 ### Repository layout
@@ -159,7 +159,7 @@ repo/
 │  ├─ notifications/  outbox writer, templates, email sender
 │  ├─ i18n/           LT + EN messages
 │  └─ config/         tsconfig, eslint, env schema
-└─ infra/             compose.yml (dev), compose.prod.yml, Caddyfile, backup scripts, runbooks
+└─ infra/             compose.yml (dev), compose.prod.yml (Coolify), runbooks
 ```
 
 ---
@@ -479,25 +479,28 @@ The v2.5 keys `bidding.cutoff_minutes`, `bidding.takeover_step_usd_cents` and `b
 - **Staging:** none at the start. Add a Hostinger KVM 1 after launch, when production can no longer host demos and tests.
 - **Fallback host:** Hetzner (CPX42 or dedicated-vCPU CCX23), if shared vCPUs slow Postgres even after the upgrade. The comparison is in `phase-0/infrastructure-costs.md`. The containers, deploy and backups below are the same on both hosts.
 
-**Containers** (`infra/compose.prod.yml`, one compose file per environment):
+**Coolify (decided 2026-12-22):** the server runs Coolify. Its proxy handles TLS, domains and routing, so there is no Caddy container. Two Coolify apps come from the same images: **demo** (`APP_ENV=demo`, fake providers, a site password, updated on every push to `main`) and, later, **production** (`APP_ENV=production`, released by hand). Each has its own Postgres and Redis. Step-by-step setup: `infra/runbooks/coolify-deploy.md`.
+
+**Containers** (`infra/compose.prod.yml`, the same file for both apps):
 
 | Container | Notes |
 |---|---|
-| caddy | TLS, reverse proxy, security headers. Publishes only ports 80 and 443 |
-| web | Next.js standalone build. One instance at launch |
-| worker | The queues from §4.7 |
-| postgres:17 | Volume on local NVMe. `shared_buffers` = 25% of RAM, `effective_cache_size` = 60% (2 GB and 5 GB on KVM 2) |
-| redis:7 | AOF on. Holds queues only, no business data |
+| migrate | Applies the migrations, then exits. `web`, `worker` and `tools` start only if it succeeds |
+| web | Next.js standalone build. One instance at launch. Coolify's proxy routes the domain to it |
+| worker | The queues from §4.8 |
+| tools | Idle. Staff open a Coolify Terminal on it to run `auth:create-staff` and, on the demo, `db:seed:demo` |
+| Postgres 17, Redis 7 | Separate Coolify databases, reached over Coolify's network. Redis holds queues only, no business data |
 
 **Deploy:**
-1. CI builds the `web`, `worker` and `migrate` images and tags them with the git SHA.
-2. On the server: `docker compose pull`, then `docker compose run --rm migrate`. This applies the Drizzle migrations through `packages/db/migrate.ts`, which uses drizzle-orm's migrator; drizzle-kit is not in production. **If migrate fails, the deploy stops**, and the old containers keep running.
-3. `docker compose up -d`.
-4. Once production is live, migrations only go forward (before that, see §9 "Database during development"). To roll back, deploy the previous image, and restore from backup only if the migration destroyed data.
+1. CI builds the `web`, `worker`, `migrate` and `tools` images on `main` and publishes them to GHCR, tagged with the git SHA. It pins the demo app's `IMAGE_TAG`, triggers Coolify and waits for completion.
+2. Coolify pulls the images and starts the stack. **If migrate fails, the deploy stops** before the new `web` and `worker` start.
+3. **Production release:** the "Promote to production" workflow, run by hand with a SHA on `main`, pins `IMAGE_TAG` to that commit after verifying successful CI and all four images, then deploys and waits for completion. Nothing is rebuilt.
+4. Once production is live, migrations only go forward (before that, see §9 "Database during development"). To roll back, promote the previous SHA, and restore from backup only if the migration destroyed data.
 
 **Backups:**
-- **Daily:** `pg_dump -Fc` to a Hetzner Storage Box, encrypted with `age`. Keep 30 daily and 12 monthly copies.
-- **Hourly:** a dump of only the money and BidManager tables (`deposits`, `deposit_transactions`, `deposit_refund_requests`, `limit_*`, `bidmanager_customers`, `won_cars`, `stripe_events`). This keeps the worst-case loss for those tables to about 1 hour.
+- **Daily:** Coolify's scheduled Postgres backup. Keep 14 on the server.
+- **Off the server (before real deposits):** the same schedule also saves to S3-compatible storage (for example Cloudflare R2). Backups kept only on the server are lost with the server.
+- **Hourly:** a dump of only the money and BidManager tables (`deposits`, `deposit_transactions`, `deposit_refund_requests`, `limit_*`, `bidmanager_customers`, `won_cars`, `stripe_events`), added in M9. This keeps the worst-case loss for those tables to about 1 hour.
 - **Restore drill:** once before launch, then monthly, into a scratch database. Afterwards the ledger totals are checked against Stripe.
 - **Later:** pgBackRest for restoring to any point in time.
 
@@ -505,7 +508,7 @@ The v2.5 keys `bidding.cutoff_minutes`, `bidding.takeover_step_usd_cents` and `b
 - SSH with keys only. Firewall open only for 22 (IP-restricted), 80 and 443. Unattended upgrades.
 - Postgres and Redis are never published. **Tools reachable only through an SSH tunnel:** psql, drizzle-kit studio, redis-cli.
 
-**Secrets:** a `.env` file owned by root, mode 600, never in git. Required variables:
+**Secrets:** set in each Coolify app's environment variables, never in git. `IMAGE_TAG` (a full commit SHA) picks all four images. `SITE_BASIC_AUTH` (`user:password`, demo only) puts a browser password on the whole site. Required variables:
 - `APP_ENV` (`production` | `staging` | `demo` | `development`), `LOT_PROVIDER`, `KYC_PROVIDER`, `PAYMENT_PROVIDER`, `BIDDING_PROVIDER`, `VIES_PROVIDER`, `EMAIL_TRANSPORT` (production values: `apibara`, `ondato`, `stripe`, `bidmanager`, `vies`, `resend`; see "Local and demo environment")
 - `DATABASE_URL`, `REDIS_URL`
 - `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`
@@ -516,7 +519,6 @@ The v2.5 keys `bidding.cutoff_minutes`, `bidding.takeover_step_usd_cents` and `b
 - `RESEND_API_KEY`, `EMAIL_FROM`
 - `TURNSTILE_SECRET_KEY`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`
 - `SENTRY_DSN`, `BETTERSTACK_HEARTBEAT_URL`
-- `BACKUP_STORAGEBOX_*`, `BACKUP_AGE_RECIPIENT`
 
 ### Local and demo environment
 

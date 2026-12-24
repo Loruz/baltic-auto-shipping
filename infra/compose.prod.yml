@@ -1,64 +1,134 @@
-# DRAFT: production/staging stack (plan §6). Finalised with the staging deploy in M1.
-# On the server:
-#   docker compose -f compose.prod.yml pull
-#   docker compose -f compose.prod.yml run --rm migrate   # deploy stops here if it fails
-#   docker compose -f compose.prod.yml up -d
+# Coolify stack for the demo and production apps (plan §6, runbook infra/runbooks/coolify-deploy.md).
+# Coolify reads this file from the repo. CI builds and publishes the images; nothing is built on
+# the server. Postgres 17, Redis 7 and (demo only) Mailpit are separate Coolify resources, reached
+# through Coolify's network ("Connect to predefined network" must be on for this app).
+#
+# Coolify lists every ${VARIABLE} below in the app's Environment Variables screen and passes a value
+# only to the services that name it. `:?` marks a value Coolify must have before it deploys.
+# IMAGE_TAG is the full commit SHA. CI pins it before deploying either environment.
 name: bas
 
-x-app: &app
-  env_file: .env
-  restart: unless-stopped
-  depends_on:
-    postgres: { condition: service_healthy }
-    redis: { condition: service_healthy }
-
 services:
-  caddy:
-    image: caddy:2
-    restart: unless-stopped
+  # Applies the database migrations, then exits. If it fails, web and worker don't start.
+  migrate:
+    image: ghcr.io/loruz/baltic-auto-shipping-migrate:${IMAGE_TAG:?}
+    pull_policy: always
+    restart: "no"
+    exclude_from_hc: true
     environment:
-      SITE_DOMAIN: ${SITE_DOMAIN:-localhost}
-    ports: ["80:80", "443:443"]
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-    depends_on: [web]
+      DATABASE_URL: ${DATABASE_URL:?}
 
   web:
-    <<: *app
-    image: ghcr.io/loruz/baltic-auto-shipping-web:${IMAGE_TAG}
+    image: ghcr.io/loruz/baltic-auto-shipping-web:${IMAGE_TAG:?}
+    pull_policy: always
+    restart: unless-stopped
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    # Coolify's proxy sends the domain set on this service to port 3000.
+    expose: ["3000"]
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    environment:
+      APP_ENV: ${APP_ENV:?}
+      LOT_PROVIDER: ${LOT_PROVIDER:?}
+      KYC_PROVIDER: ${KYC_PROVIDER:?}
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:?}
+      VIES_PROVIDER: ${VIES_PROVIDER:?}
+      BIDDING_PROVIDER: ${BIDDING_PROVIDER:?}
+      EMAIL_TRANSPORT: ${EMAIL_TRANSPORT:?}
+      DATABASE_URL: ${DATABASE_URL:?}
+      REDIS_URL: ${REDIS_URL:?}
+      SMTP_URL: ${SMTP_URL:-smtp://localhost:1025}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:?}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      APIBARA_API_KEY: ${APIBARA_API_KEY:-}
+      APIBARA_BASE_URL: ${APIBARA_BASE_URL:-}
+      BIDMANAGER_API_KEY: ${BIDMANAGER_API_KEY:-}
+      BIDMANAGER_BASE_URL: ${BIDMANAGER_BASE_URL:-}
+      SYNC_REFRESH_REQUESTS_PER_RUN: ${SYNC_REFRESH_REQUESTS_PER_RUN:-25}
+      ONDATO_CLIENT_ID: ${ONDATO_CLIENT_ID:-}
+      ONDATO_CLIENT_SECRET: ${ONDATO_CLIENT_SECRET:-}
+      ONDATO_WEBHOOK_SECRET: ${ONDATO_WEBHOOK_SECRET:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      BETTERSTACK_HEARTBEAT_URL: ${BETTERSTACK_HEARTBEAT_URL:-}
+      # "user:password" puts a browser password on the whole site (demo); empty = no password.
+      SITE_BASIC_AUTH: ${SITE_BASIC_AUTH:-}
 
   worker:
-    <<: *app
-    image: ghcr.io/loruz/baltic-auto-shipping-worker:${IMAGE_TAG}
-
-  migrate:
-    <<: *app
-    image: ghcr.io/loruz/baltic-auto-shipping-migrate:${IMAGE_TAG}
-    restart: "no"
-    profiles: [migrate]
-
-  postgres:
-    image: postgres:17
+    image: ghcr.io/loruz/baltic-auto-shipping-worker:${IMAGE_TAG:?}
+    pull_policy: always
     restart: unless-stopped
-    env_file: .env.postgres
-    volumes: [postgres:/var/lib/postgresql/data]
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"]
-      interval: 5s
-      retries: 20
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    environment:
+      APP_ENV: ${APP_ENV:?}
+      LOT_PROVIDER: ${LOT_PROVIDER:?}
+      KYC_PROVIDER: ${KYC_PROVIDER:?}
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:?}
+      VIES_PROVIDER: ${VIES_PROVIDER:?}
+      BIDDING_PROVIDER: ${BIDDING_PROVIDER:?}
+      EMAIL_TRANSPORT: ${EMAIL_TRANSPORT:?}
+      DATABASE_URL: ${DATABASE_URL:?}
+      REDIS_URL: ${REDIS_URL:?}
+      SMTP_URL: ${SMTP_URL:-smtp://localhost:1025}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:?}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      APIBARA_API_KEY: ${APIBARA_API_KEY:-}
+      APIBARA_BASE_URL: ${APIBARA_BASE_URL:-}
+      BIDMANAGER_API_KEY: ${BIDMANAGER_API_KEY:-}
+      BIDMANAGER_BASE_URL: ${BIDMANAGER_BASE_URL:-}
+      SYNC_REFRESH_REQUESTS_PER_RUN: ${SYNC_REFRESH_REQUESTS_PER_RUN:-25}
+      ONDATO_CLIENT_ID: ${ONDATO_CLIENT_ID:-}
+      ONDATO_CLIENT_SECRET: ${ONDATO_CLIENT_SECRET:-}
+      ONDATO_WEBHOOK_SECRET: ${ONDATO_WEBHOOK_SECRET:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      BETTERSTACK_HEARTBEAT_URL: ${BETTERSTACK_HEARTBEAT_URL:-}
 
-  redis:
-    image: redis:7
+  # Stays running so staff can open a Terminal on it in Coolify and run the one-off scripts:
+  #   pnpm --filter @bas/web auth:create-staff --email name@example.com --role admin
+  #   pnpm db:seed:demo        (demo only; refuses APP_ENV=production)
+  tools:
+    image: ghcr.io/loruz/baltic-auto-shipping-tools:${IMAGE_TAG:?}
+    pull_policy: always
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes"]
-    volumes: [redis:/data]
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      retries: 20
-
-volumes:
-  caddy_data:
-  postgres:
-  redis:
+    exclude_from_hc: true
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    environment:
+      APP_ENV: ${APP_ENV:?}
+      LOT_PROVIDER: ${LOT_PROVIDER:?}
+      KYC_PROVIDER: ${KYC_PROVIDER:?}
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:?}
+      VIES_PROVIDER: ${VIES_PROVIDER:?}
+      BIDDING_PROVIDER: ${BIDDING_PROVIDER:?}
+      EMAIL_TRANSPORT: ${EMAIL_TRANSPORT:?}
+      DATABASE_URL: ${DATABASE_URL:?}
+      REDIS_URL: ${REDIS_URL:?}
+      SMTP_URL: ${SMTP_URL:-smtp://localhost:1025}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:?}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      APIBARA_API_KEY: ${APIBARA_API_KEY:-}
+      BIDMANAGER_API_KEY: ${BIDMANAGER_API_KEY:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
